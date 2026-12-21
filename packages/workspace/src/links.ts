@@ -3,10 +3,10 @@ import type { HeadingRef, LinkRef, SourceMap } from '@gitedit/markdown';
 import type { TextEdit } from '@gitedit/text';
 import { createLinkIndexImpl, type LinkIndexOptions, type WritableLinkIndex } from './links/linkIndex';
 import { resolveHrefImpl } from './links/resolve';
-import { encodeLike, mapPrefix, rewriteDestText } from './links/rewrite';
+import { encodeLike, rewriteDestText } from './links/rewrite';
 
 /**
- * Link index and resolver (FR-LINK-01..03, FR-MD-07, FR-TREE-09, IMPLEMENTATION 3.8).
+ * Link index and resolver (FR-LINK-01..03, FR-MD-07, FR-TREE-09).
  *
  * One resolver, `resolve(from, href)`, serves navigation, the broken-link checker, backlinks and rewriting. Like
  * GitHub it matches **case-sensitively** against the index and reports links that only work on case-insensitive
@@ -82,46 +82,12 @@ export function isWritableLinkIndex(index: LinkIndex): index is WritableLinkInde
 }
 
 /**
- * Computes the destination splice for a link after its target moved, keeping the author's style: angle brackets,
- * `%20` vs raw spaces, `./` prefix, title, `#anchor` and `?query` are kept as found. Returns `null` if unchanged.
- * `oldTarget` may be a folder: links to anything below it follow. With `newFromFile`, the file containing the link
- * moves too and every relative link is rebased.
- */
-export function rewriteDestination(link: LinkRef, fromFile: RelPath, oldTarget: RelPath, newTarget: RelPath, newFromFile?: RelPath): string | null {
-  if (link.dest === null || link.kind === 'autolink' || link.kind === 'literal') return null;
-  return rewriteDestText(link.dest, { angle: link.angle, html: link.kind === 'html' }, fromFile, newFromFile ?? fromFile, (p) =>
-    mapPrefix(p, oldTarget, newTarget),
-  );
-}
-
-/**
  * The Markdown destination for a link from `fromFile` to `target` ("Copy relative link", inserted links): relative,
  * POSIX, spaces as `%20` and parentheses escaped so it works on GitHub. Q-13: pass the folder page file
  * (`foo/README.md`) for folder pages.
  */
 export function relativeLinkTo(fromFile: RelPath, target: RelPath): string {
   return encodeLike('', relativeLink(fromFile, target) || basename(target), { angle: false, html: false });
-}
-
-/** User-facing text for a broken link (page warnings and the repo report, FR-LINK-03). */
-export function brokenLinkMessage(b: BrokenLink): string {
-  const t = b.target;
-  const what = b.link.image ? 'Image' : 'Link';
-  switch (b.reason) {
-    case 'missing-anchor':
-      return t.kind === 'anchor'
-        ? `${what} to "#${t.anchor}": there is no such heading on this page.`
-        : `${what} to "${b.link.dest}": that page has no heading "#${t.kind === 'page' ? t.anchor : ''}".`;
-    case 'case-mismatch': {
-      const actual = t.kind === 'page' || t.kind === 'asset' || t.kind === 'folder' ? t.caseMismatch : undefined;
-      const kind = t.kind === 'folder' ? 'folder' : 'file';
-      return `${what} to "${b.link.dest}" only works on Windows and macOS: the ${kind} is "${actual ? basename(actual) : '?'}". It breaks on GitHub.`;
-    }
-    case 'outside-scope':
-      return `${what} to "${b.link.dest}" points outside the repository.`;
-    default:
-      return `${what} to "${b.link.dest}": ${t.kind === 'folder' ? 'the folder' : t.kind === 'asset' ? 'the file' : 'the page'} does not exist.`;
-  }
 }
 
 /** Q-17 fix action: the destination splice that corrects the case of a case-mismatched link (`null` otherwise). */

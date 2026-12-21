@@ -1,3 +1,4 @@
+import { shortOid } from '@gitedit/text';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { Button, DiffStat, FileRow, Icon, IconButton, SearchField, Spinner, withHint } from '@gitedit/ui';
@@ -184,7 +185,7 @@ function BranchRow({
       {b.isCurrent ? <Icon name="check" size={13} strokeWidth={2.4} label="Checked out" /> : null}
       {meta ? <span className="ge-graph-branch__meta">{meta}</span> : null}
     </AriaButton>,
-    `Press to select the tip of ${b.kind === 'remote' ? b.ref : b.name}, ${b.tipSha.slice(0, 7)}`,
+    `Press to select the tip of ${b.kind === 'remote' ? b.ref : b.name}, ${shortOid(b.tipSha)}`,
     'right',
   );
 }
@@ -475,7 +476,7 @@ function CommitDetails({ commit, model }: { readonly commit: Extract<GraphRow, {
         </div>
         {commit.parents.length > 1 ? (
           <p className="ge-graph-commit__note">
-            Merge commit. Changes are shown against its first parent, <span className="ge-mono">{commit.parents[0]!.slice(0, 7)}</span>.
+            Merge commit. Changes are shown against its first parent, <span className="ge-mono">{shortOid(commit.parents[0]!)}</span>.
           </p>
         ) : null}
       </div>

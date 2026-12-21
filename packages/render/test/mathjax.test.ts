@@ -15,7 +15,7 @@ function expectInert(markup: string): void {
   expect(html).not.toMatch(/url\s*\(|javascript:|e\.example/i);
 }
 
-describe('MathJax fallback for formulas KaTeX rejects (F26, FR-MD-05)', () => {
+describe('MathJax fallback for formulas KaTeX rejects (FR-MD-05)', () => {
   it('renders inline, $$ and ```math formulas KaTeX rejects with MathJax: SVG plus MathML, no error', async () => {
     const text = 'Boxed $\\bbox[5px]{x}$ here.\n\n$$\n\\cancelto{0}{x}\n$$\n\n```math\n\\begin{eqnarray}a&=&b\\end{eqnarray}\n```\n';
     const k = createKatexRenderer();

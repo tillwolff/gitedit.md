@@ -1,5 +1,5 @@
 /**
- * Tokenizer of the full-text index (FR-SRCH-01, IMPLEMENTATION 3.8 "Tokenizer"): regex word runs (letters, marks,
+ * Tokenizer of the full-text index (FR-SRCH-01): regex word runs (letters, marks,
  * numbers, connector punctuation), `Intl.Segmenter` only for Han, Kana, Hangul and Thai runs, since it is about 10x
  * slower. Keys are lowercased and folded (NFKD without combining marks), so `Übersicht` matches `ubersicht` and
  * `ﬁle` matches `file`. Offsets are UTF-16 offsets into the original text, so snippets highlight what was written.
@@ -14,7 +14,7 @@ export interface Token {
 }
 
 /** Longest key kept; longer runs (hashes, base64) are cut so they cannot bloat the vocabulary. */
-export const MAX_TOKEN_LENGTH = 64;
+const MAX_TOKEN_LENGTH = 64;
 
 const WORD = /[\p{L}\p{M}\p{N}\p{Pc}]+/gu;
 const SEGMENTED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}]/u;

@@ -3,7 +3,7 @@ import type { LocalDirectoryHandle } from '@gitedit/platform-web';
 import { REPO_LOCAL_FOLDER, type RepoLocalFolderMessage } from './protocol';
 
 /**
- * Handing a folder the page just picked to the repo worker (the local folder mode, F59; `repo-local-folder` in
+ * Handing a folder the page just picked to the repo worker (the local folder mode; `repo-local-folder` in
  * `protocol.ts`): the page posts the folder's id and name with a port, then the handle on that port; the worker keeps
  * it and answers `{ ok }` there. Neither side reads the handle back from IndexedDB in that visit: Chromium on Windows
  * crashes reading a folder of the origin's own storage back from there (the e2e test's stand-in picker returns one),
@@ -23,7 +23,7 @@ interface ShareAnswer {
 }
 
 /** The part of a `Worker` the page needs (structural, so tests pass a stand-in). */
-export interface LocalShareWorker {
+interface LocalShareWorker {
   postMessage(message: unknown, transfer: Transferable[]): void;
 }
 

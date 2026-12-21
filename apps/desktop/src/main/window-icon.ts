@@ -16,7 +16,7 @@ import { basename, join } from 'node:path';
 import type { ReleaseChannel } from '../shared/constants';
 
 /** Where Windows keeps the light/dark mode of the taskbar and Start (`SystemUsesLightTheme`) and of apps. */
-export const PERSONALIZE_KEY = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize';
+const PERSONALIZE_KEY = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize';
 
 /**
  * Reads `reg query <PERSONALIZE_KEY> /v SystemUsesLightTheme` output: true when the taskbar is dark (0), false when it

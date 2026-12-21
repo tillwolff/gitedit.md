@@ -6,7 +6,7 @@ import { expect, test } from '@playwright/test';
 import { NOT_BUILT, built, go, launch, openFolder, pageRoute, unexpectedErrors, type Launched } from './support';
 
 /**
- * "Download into repo" in the built desktop app (F15, FR-ASSET-01): the image popover of an image from another website
+ * "Download into repo" in the built desktop app (FR-ASSET-01): the image popover of an image from another website
  * has the host fetch it through Electron's `net` in the utilityProcess and store it as an asset of the page; the page
  * then shows the copy. The image server is local, so its origin is allowed through the e2e hook
  * `GITEDIT_TEST_LINK_ORIGINS` (the download refuses private addresses like the link check); `localhost` stays refused.

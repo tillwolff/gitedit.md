@@ -9,7 +9,7 @@ import { GIT_PROGRAM_KEY, readChosenGit } from '../src/host/git-program';
 import { connect, connectMain, enc, git, isolateGit, makeCore, tempDir, waitFor, type Client, type MainClient } from './helpers';
 
 /**
- * Settings > Git end to end in the host core (IMPLEMENTATION 3.7 "Finding git"): the git program comes from discovery
+ * Settings > Git end to end in the host core: the git program comes from discovery
  * or from a file main's dialog picked (`setGitProgram`, main-only, checked before it is kept in the host's private
  * store); the renderer's `settings.gitPath` is never run; a change applies without a restart (new engines at once,
  * open repositories at their first call after their running calls). The real git on PATH does the work; a recording

@@ -1,5 +1,5 @@
 # The checks of a pull request into stable (D-47): every test suite, a Windows installer build, the live AI checks
-# against real models (live-ai.yml, T13) and the release check, which applies the release commit the Release workflow
+# against real models (live-ai.yml) and the release check, which applies the release commit the Release workflow
 # will make (release-commit.mjs) and tests the website with it. They run only for the repository owner's pull requests
 # from beta or increment/hotfix/* (D-48) of this repository; the Release branch guard (release-guard.yml) closes every
 # other pull request into stable, so they never start anything for them. "Ready to release" is the required check on

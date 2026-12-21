@@ -1,10 +1,10 @@
 /**
  * Merge model internals: block-granularity widening of conflict regions and ordered-list renumbering.
  */
-import { parse } from '@gitedit/markdown';
+import { parse, rangeOf } from '@gitedit/markdown';
 import { LineIndex } from '@gitedit/text';
 import { splitRecords } from './lines';
-import { offsets, type MdNode } from './md';
+import type { MdNode } from './md';
 
 export type RawPart =
   | { readonly kind: 'clean'; readonly text: string }
@@ -25,7 +25,7 @@ function units(text: string): Span[] {
   const out: Span[] = [];
   const walk = (nodes: readonly MdNode[]) => {
     for (const n of nodes) {
-      const r = offsets(n);
+      const r = rangeOf(n);
       if (!r) continue;
       const span = (item: boolean): Span => ({ start: li.lineAt(r.from).number, end: li.lineAt(r.to > r.from ? r.to - 1 : r.from).number, item });
       switch (n.type) {
@@ -146,7 +146,7 @@ function applyWidening(parts: readonly RawPart[], need: readonly { before: numbe
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Ordered list renumbering (Merge.md "Renumbering")
+// Ordered list renumbering
 // ---------------------------------------------------------------------------------------------------------------------
 
 const ITEM = /^( *)(\d{1,9})([.)])([ \t]|$)/;

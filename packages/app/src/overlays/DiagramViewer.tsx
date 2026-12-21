@@ -1,3 +1,4 @@
+import { shortOid } from '@gitedit/text';
 import { useEffect, useRef, useState } from 'react';
 import { Dialog as AriaDialog, Heading, Modal as AriaModal, ModalOverlay } from 'react-aria-components';
 import { diagramFormatOf } from '@gitedit/drawio';
@@ -75,7 +76,7 @@ function DiagramViewer({ path, rev }: { readonly path: RepoPath; readonly rev: s
   const close = () => setOverlay(null);
   useCommand({ id: 'diagramView.close', title: 'Close diagram viewer', keys: ['Mod+W'], priority: 300, run: close });
 
-  const where = rev === null ? path : `${path} · version ${rev.slice(0, 7)}`;
+  const where = rev === null ? path : `${path} · version ${shortOid(rev)}`;
   return (
     <ModalOverlay className="ge-diagram-scrim" isOpen isDismissable onOpenChange={(open) => !open && close()}>
       <AriaModal className="ge-diagram-modal">

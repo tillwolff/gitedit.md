@@ -5,7 +5,7 @@ import { trimText } from './util';
 const REMOTE_MISSING = /does not appear to be a git repository|Repository not found|repository '[^']*' not found/i;
 
 /**
- * Failure classification (IMPLEMENTATION 2.5, 3.7). Order matters: the first matching rule wins, so specific causes
+ * Failure classification. Order matters: the first matching rule wins, so specific causes
  * (locks, ownership, long paths) come before generic ones (network, refs).
  */
 const RULES: readonly [ErrorCode, RegExp][] = [
@@ -102,7 +102,7 @@ const IDENTITY_MISSING =
   /Please tell me who you are|Author identity unknown|Committer identity unknown|empty ident name|unable to auto-detect email|auto-detection is disabled/i;
 
 /** The git subcommand in an argument list (skips `-c k=v` and global flags). */
-export function subcommand(args: readonly string[]): string {
+function subcommand(args: readonly string[]): string {
   for (let i = 0; i < args.length; i++) {
     const a = args[i]!;
     if (a === '-c' || a === '-C') {
@@ -200,7 +200,7 @@ function reasonOf(code: ErrorCode, text: string): string | null {
  * The folder git does not trust (`DUBIOUS_OWNERSHIP`), as git spells it for `safe.directory`: from the command git
  * suggests (`git config --global --add safe.directory <folder>`, shell-quoted by git when needed, with the `%(prefix)/`
  * form for network shares), else from "dubious ownership in repository at '<folder>'". The app offers to copy that
- * command (T23).
+ * command.
  */
 function safeDirectoryOf(text: string): string | null {
   // Line by line with indexOf, not one regular expression over the whole text: stderr is not ours (CodeQL js/polynomial-redos).

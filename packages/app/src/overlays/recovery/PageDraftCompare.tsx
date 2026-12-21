@@ -30,7 +30,7 @@ export function PageDraftCompare({ path }: { readonly path: RepoPath }) {
 }
 
 /** How the draft relates to the file on disk now (the 3-way-aware hint of D-28). */
-export function DraftNotice({ view }: { readonly view: PageDraftCompareView }) {
+function DraftNotice({ view }: { readonly view: PageDraftCompareView }) {
   const when = draftTimeLabel(view.savedAt);
   const text = (() => {
     switch (view.disk) {

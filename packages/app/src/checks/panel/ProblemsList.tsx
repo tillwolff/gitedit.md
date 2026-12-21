@@ -3,8 +3,9 @@
 import { useEffect, useLayoutEffect, useRef, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react';
 import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual';
 import { Icon, cx, type IconName } from '@gitedit/ui';
+import { stripDocsRoot } from '../../services/format';
 import type { ProblemSeverity, ProblemView } from '../../services/types';
-import { displayPath, lineLabel, listMessage, problemAriaLabel, problemCount, problemRowKey, type ProblemRow } from './model';
+import { lineLabel, listMessage, problemAriaLabel, problemCount, problemRowKey, type ProblemRow } from './model';
 
 /** Board row height (page rows and problem rows). */
 export const ROW_HEIGHT = 28;
@@ -19,7 +20,7 @@ export const SEVERITY_ICON: { readonly [S in ProblemSeverity]: { readonly icon: 
 };
 
 /** The page row that stays pinned at the top: the last page row at or above the first visible row. */
-export function stickyIndexFor(pageIndexes: readonly number[], startIndex: number): number {
+function stickyIndexFor(pageIndexes: readonly number[], startIndex: number): number {
   let sticky = -1;
   for (const i of pageIndexes) {
     if (i > startIndex) break;
@@ -258,7 +259,7 @@ export function ProblemsList({ rows, docsRoot, selectedId, followNonce = 0, focu
           } as const;
           if (row.kind === 'page') {
             const { group } = row;
-            const path = displayPath(group.page, docsRoot);
+            const path = stripDocsRoot(group.page, docsRoot);
             return (
               <div
                 key={row.key}

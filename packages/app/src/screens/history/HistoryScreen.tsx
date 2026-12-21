@@ -1,3 +1,4 @@
+import { shortOid } from '@gitedit/text';
 import { useEffect, useState, type ReactNode } from 'react';
 import { isAbortError } from '@gitedit/platform';
 import { Button, ConfirmDialog, Icon, IconButton, SegmentedControl, Spinner } from '@gitedit/ui';
@@ -16,7 +17,7 @@ import { compareWithCurrentRoute, compareWithPreviousRoute } from './revisionPar
 import './history.css';
 
 /**
- * Page history · time travel (design-specs/History.md; FR-GIT-08, FR-GIT-09, FR-DIFF-02, FR-TREE-13).
+ * Page history · time travel (FR-GIT-08, FR-GIT-09, FR-DIFF-02, FR-TREE-13).
  *
  * - Header: breadcrumb, Read | Edit (Edit disabled: old versions are read-only), divider, the black "pressed" history
  *   button (`Close page history` → back to the page in Read mode).
@@ -199,12 +200,12 @@ export function HistoryScreen({ path, sha }: { readonly path: string; readonly s
           title="Restore this version?"
           confirmLabel="Restore this version"
           width={480}
-          onConfirm={() => void restore({ sha: restoreTarget.sha!, shortSha: restoreTarget.shortSha ?? restoreTarget.sha!.slice(0, 7) })}
+          onConfirm={() => void restore({ sha: restoreTarget.sha!, shortSha: restoreTarget.shortSha ?? shortOid(restoreTarget.sha!) })}
         >
           <RestoreMessage
             title={rev?.title ?? firstPage?.title ?? path}
             date={rev?.date ?? selected?.date ?? null}
-            shortSha={restoreTarget.shortSha ?? restoreTarget.sha!.slice(0, 7)}
+            shortSha={restoreTarget.shortSha ?? shortOid(restoreTarget.sha!)}
             pathAtRevision={rev?.pathAtRevision ?? selected?.pathAtCommit ?? path}
             path={path}
             pending={pending}
@@ -216,7 +217,7 @@ export function HistoryScreen({ path, sha }: { readonly path: string; readonly s
 }
 
 /**
- * The black time-travel banner (History.md §2.2 "TimeTravelBanner"): history icon, `Old version · Sep 12, 2026 ·
+ * The black time-travel banner: history icon, `Old version · Sep 12, 2026 ·
  * 7d3a1f2 · read-only`, then the actions on dark. "Restore this version" is not on the board: outline-on-dark like
  * "Compare with current", with the undo icon, first in the row so the solid "Compare with previous" keeps the end.
  */
@@ -234,7 +235,7 @@ function TimeTravelBanner({
   readonly onRestore: () => void;
 }) {
   const sha = revision?.sha ?? entry?.sha ?? '';
-  const shortSha = revision?.shortSha ?? entry?.shortSha ?? sha.slice(0, 7);
+  const shortSha = revision?.shortSha ?? entry?.shortSha ?? shortOid(sha);
   const date = revision?.date ?? entry?.date ?? null;
   // What the commit changed is listed under the page's path in that commit (it may have been renamed since). The
   // working tree side has the current path: Compare pairs the rename itself.

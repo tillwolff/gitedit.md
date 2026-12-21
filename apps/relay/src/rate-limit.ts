@@ -3,13 +3,13 @@
  * once, and bytes forwarded per hour (the same hour window). Keys are client addresses (IPv6 by /64, `clientKey()`);
  * nothing is written anywhere, and keys are forgotten when their windows pass.
  */
-export interface RateLimiterOptions {
+interface RateLimiterOptions {
   readonly perMinute: number;
   readonly perHour: number;
   readonly maxConcurrent: number;
   /**
-   * Bytes a key may have forwarded in an hour, both directions and all its connections together (round 3 review,
-   * R3-4: the per-connection cap alone lets one address move terabytes a day). Unset: no budget.
+   * Bytes a key may have forwarded in an hour, both directions and all its connections together (the
+   * per-connection cap alone lets one address move terabytes a day). Unset: no budget.
    */
   readonly bytesPerHour?: number;
   readonly now: () => number;

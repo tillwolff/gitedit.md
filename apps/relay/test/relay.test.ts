@@ -177,7 +177,7 @@ describe('addresses (D-60: the relay connects only to public addresses)', () => 
     ['::ffff:0:7f00:1', false],
     ['64:ff9b::7f00:1', false],
     ['git.example.com', false],
-  ])('a private host may resolve to %s → %s (R4)', (address, expected) => {
+  ])('a private host may resolve to %s → %s', (address, expected) => {
     expect(isPrivateHostAddress(address)).toBe(expected);
   });
 
@@ -223,7 +223,7 @@ describe('RateLimiter', () => {
     expect(concurrent.tryOpen('c')).toBe(true);
   });
 
-  it("has a byte budget per hour, over all of a key's connections (round 3 review, R3-4)", () => {
+  it("has a byte budget per hour, over all of a key's connections", () => {
     let t = 0;
     const limiter = new RateLimiter({ perMinute: 100, perHour: 100, maxConcurrent: 10, bytesPerHour: 1000, now: () => t });
     // A key that never opened a connection is not tracked.
@@ -273,7 +273,7 @@ describe('proof of work (optional)', () => {
     expect(validProof('BBBBBBBBBBBBBBBBBBBBBB', proof, 10)).toBe(false);
   });
 
-  it('gives an unsolved challenge only as long as solving takes, with a margin (R5)', () => {
+  it('gives an unsolved challenge only as long as solving takes, with a margin', () => {
     expect(proofTimeoutMs(8)).toBeLessThan(11_000);
     expect(proofTimeoutMs(16)).toBeLessThan(21_000);
     expect(proofTimeoutMs(18)).toBeLessThan(53_000);
@@ -307,7 +307,7 @@ describe('relayOptionsFromEnv', () => {
     expect(() => relayOptionsFromEnv({ RELAY_ALLOWED_ORIGINS: 'x', RELAY_BUSY_PROOF_OF_WORK_BITS: '19' })).toThrow(/RELAY_BUSY_PROOF_OF_WORK_BITS/);
   });
 
-  it('reads the header a proxy sets the client address in, and the byte budgets (round 3 review, R3-1, R3-4)', () => {
+  it('reads the header a proxy sets the client address in, and the byte budgets', () => {
     const options = relayOptionsFromEnv({
       RELAY_ALLOWED_ORIGINS: 'x',
       RELAY_CLIENT_ADDRESS_HEADER: ' X-Real-IP ',
@@ -453,7 +453,7 @@ describe('relay and TLS client against a local git server', () => {
     expect((error as { details: { relayCode: string } }).details.relayCode).toBe('host-not-allowed');
   });
 
-  it('refuses a TLS ClientHello for another site than the host opened (R1: no proxying behind a shared front end)', async () => {
+  it('refuses a TLS ClientHello for another site than the host opened (no proxying behind a shared front end)', async () => {
     const error = await connectTls({
       host: 'valid.test',
       port: server.port,
@@ -506,7 +506,7 @@ describe('relay and TLS client against a local git server', () => {
     }
   });
 
-  it('pushes request bodies larger than one WebSocket message (R8: a pack over 1 MiB failed)', async () => {
+  it('pushes request bodies larger than one WebSocket message (a pack over 1 MiB failed)', async () => {
     const body = 'x'.repeat(3 * 1024 * 1024 + 17);
     const response = await http.fetch(url('valid.test', '/echo-json'), { method: 'POST', body });
     expect(((await response.json()) as { body: string }).body.length).toBe(body.length);
@@ -520,7 +520,7 @@ describe('relay and TLS client against a local git server', () => {
     expect(messages.at(-1)).toBe(JSON.stringify({ type: 'error', code: 'bad-request' }));
   });
 
-  it('refuses a connection without a readable X-Forwarded-For entry behind a proxy (R6)', async () => {
+  it('refuses a connection without a readable X-Forwarded-For entry behind a proxy', async () => {
     const strict = await startRelay(server.port, { trustProxy: true });
     try {
       const open = (headers: Record<string, string>) =>
@@ -545,7 +545,7 @@ describe('relay and TLS client against a local git server', () => {
     }
   });
 
-  it('takes the client address from the header a proxy sets, and refuses what is not one address (round 3 review, R3-1)', async () => {
+  it('takes the client address from the header a proxy sets, and refuses what is not one address', async () => {
     const strict = await startRelay(server.port, { clientAddressHeader: 'X-Real-IP', perMinute: 1 });
     try {
       const open = (headers: Record<string, string | string[]>) =>
@@ -600,7 +600,7 @@ describe('relay and TLS client against a local git server', () => {
     }
   });
 
-  it('ends the connections of an address over its hourly byte budget and refuses new ones until the hour has passed (round 3 review, R3-4)', async () => {
+  it('ends the connections of an address over its hourly byte budget and refuses new ones until the hour has passed', async () => {
     let t = 1_000_000;
     const strict = await startRelay(server.port, { bytesPerHour: 200_000, now: () => t });
     try {
@@ -619,7 +619,7 @@ describe('relay and TLS client against a local git server', () => {
     }
   });
 
-  describe('after the git host sent everything and closed (round 3 review, R3-2)', () => {
+  describe('after the git host sent everything and closed', () => {
     const answered = serverHello(false).length;
 
     /** A "git host" that answers the ClientHello, sends `bytes` more and closes, as a server does after its answer. */
@@ -801,7 +801,7 @@ describe('relay and TLS client against a local git server', () => {
       }
     });
 
-    it('gives the client the idle timeout from the end of the answer, whatever it sends meanwhile (review of the fix)', async () => {
+    it('gives the client the idle timeout from the end of the answer, whatever it sends meanwhile', async () => {
       let t = 1_000_000;
       const host = await hostSending(50_000);
       const strict = await startRelay(host.port, { idleTimeoutMs: 60_000, now: () => t });
@@ -830,7 +830,7 @@ describe('relay and TLS client against a local git server', () => {
     });
   });
 
-  it('asks every new connection for a proof of work while more than half of the connections are in use (R2)', async () => {
+  it('asks every new connection for a proof of work while more than half of the connections are in use', async () => {
     const strict = await startRelay(server.port, { maxConnections: 6, busyProofOfWorkBits: 6 });
     const open = () => connectRelay({ relayUrl: strict.url, host: 'git.test', port: server.port, client: 'test', webSocket: wsFactory });
     const first = async (raw: RawClient): Promise<unknown> => {
@@ -857,7 +857,7 @@ describe('relay and TLS client against a local git server', () => {
     }
   });
 
-  it('ends a connection whose client goes away while the git host is not reading (R3)', async () => {
+  it('ends a connection whose client goes away while the git host is not reading', async () => {
     // A "git host" that answers the ClientHello and then never reads, so the relay pauses the client's WebSocket.
     const sockets: ReturnType<typeof connectTcp>[] = [];
     const stuck = createTcpServer((socket) => {

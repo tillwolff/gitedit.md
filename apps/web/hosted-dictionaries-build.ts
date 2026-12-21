@@ -32,7 +32,7 @@ export type EnsureDictionaries = typeof ensureDictionaries;
 /**
  * The built-in English (US) dictionary is not one of the served ones: Vite bundles `index.aff` and `index.dic` from the
  * same vendor folder (`src/workers/checks.worker.ts`). The build checks these two files against the pinned size and
- * SHA-256 as well (review R3-10), as the desktop build does, and fetches them again when one is missing or is not the
+ * SHA-256 as well, as the desktop build does, and fetches them again when one is missing or is not the
  * pinned file. Without this the web app shipped whatever lay in `packages/spell/vendor/en-US`.
  */
 export async function ensureBundledDictionaries(o: Omit<NonNullable<Parameters<EnsureDictionaries>[0]>, 'langs' | 'licenses'> = {}): Promise<void> {

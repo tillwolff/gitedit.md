@@ -1,5 +1,5 @@
 import { GitEditError, basename, dirname, isGitEditError, throwIfAborted, type RelPath } from '@gitedit/platform';
-import { buildSourceMap, parse } from '@gitedit/markdown';
+import { markdownRefusalOf, type SourceMap } from '@gitedit/markdown';
 import { tryDecode } from '@gitedit/text';
 import type { AppliedEdit, EditApplier, FileOp, OpenDocumentEdit, PreflightResult, WorkspaceEdit } from '../edits';
 import type { EditApplierDeps } from '../workspace';
@@ -9,10 +9,17 @@ import { gitBlobOidSync } from './sha1';
 import { diffTextEdits } from './diffEdits';
 import { editedBytes, invertEditImpl } from './invert';
 import { Journal, type JournalRecord } from './journal';
-import { isMarkdownFile, isUnderPath, mapThrough, unmapThrough } from './plan';
+import { isMarkdownFile, isUnder } from '../core/paths';
+import { mapThrough, unmapThrough } from './plan';
+import { localPageReader } from '../pageReader';
+
+/** The page reader of applier deps without one (tests, tools). */
+const fallbackReader = localPageReader();
+/** The source map of a page the reader refused. */
+const EMPTY_MAP: SourceMap = { links: [], definitions: [], headings: [], footnotes: [] };
 
 /**
- * The applier (IMPLEMENTATION 3.8 steps 1-5, NFR-05):
+ * The applier (NFR-05):
  *
  * 1. **Preflight**: expected hashes of edited/deleted files, target collisions (always case-insensitively, clones
  *    travel between OSes), `index.lock`, in-progress merges/rebases (for edits that touch the index).
@@ -216,7 +223,7 @@ export function createEditApplierImpl(deps: EditApplierDeps, options: EditApplie
       return names.some((n) => n.toLowerCase() === l) ? 'case' : null;
     };
     const cycles = cycleSources(edit, 'x');
-    const vacated = (p: RelPath, self?: MoveOp) => moves.some((m) => m !== self && isUnderPath(lower(p), lower(m.from)));
+    const vacated = (p: RelPath, self?: MoveOp) => moves.some((m) => m !== self && isUnder(lower(p), lower(m.from)));
     for (const [i, op] of edit.ops.entries()) {
       switch (op.op) {
         case 'mkdir':
@@ -518,7 +525,7 @@ export function createEditApplierImpl(deps: EditApplierDeps, options: EditApplie
         },
         rollback: async () => {
           if (!ins) return;
-          for (const [p, bytes] of ins.preimages) if (p === op.path || isUnderPath(p, op.path)) await writeBytes(p, bytes);
+          for (const [p, bytes] of ins.preimages) if (p === op.path || isUnder(p, op.path)) await writeBytes(p, bytes);
         },
       });
     });
@@ -529,7 +536,7 @@ export function createEditApplierImpl(deps: EditApplierDeps, options: EditApplie
     return steps;
   };
 
-  /** git-mv semantics for every tracked file below the moved paths (IMPLEMENTATION 3.8 step 4). */
+  /** git-mv semantics for every tracked file below the moved paths (step 4). */
   const updateIndex = async (edit: WorkspaceEdit): Promise<string[]> => {
     const moves = edit.ops.filter((op): op is MoveOp => op.op === 'move');
     // Moves planned as untracked (status `A`: untracked or staged-new) still look in the index: a staged-new page
@@ -538,12 +545,12 @@ export function createEditApplierImpl(deps: EditApplierDeps, options: EditApplie
     if (cycleSources(edit, 'x').source.size > 0) {
       return edit.index === 'git-mv' ? ['The git index was not updated for swapped names; git status shows the files as modified.'] : [];
     }
-    const top = moves.filter((m, i) => !moves.slice(0, i).some((p) => isUnderPath(m.from, p.to)));
+    const top = moves.filter((m, i) => !moves.slice(0, i).some((p) => isUnder(m.from, p.to)));
     const recs = new Map<RelPath, RelPath>();
     try {
       for (const m of top) {
         for await (const e of git.indexEntries(m.from)) {
-          if (e.stage !== 0 || !isUnderPath(e.path, m.from)) continue;
+          if (e.stage !== 0 || !isUnder(e.path, m.from)) continue;
           const to = mapThrough(moves, e.path);
           if (to !== e.path) recs.set(e.path, to);
         }
@@ -569,10 +576,10 @@ export function createEditApplierImpl(deps: EditApplierDeps, options: EditApplie
     const pagesBelow = (p: RelPath): RelPath[] => {
       const out = new Set<RelPath>();
       for (const n of deps.tree().nodes.values()) {
-        if (n.pagePath && isUnderPath(n.pagePath, p)) out.add(n.pagePath);
-        if (n.kind === 'asset' && isUnderPath(n.path, p)) out.add(n.path);
+        if (n.pagePath && isUnder(n.pagePath, p)) out.add(n.pagePath);
+        if (n.kind === 'asset' && isUnder(n.path, p)) out.add(n.path);
       }
-      if (writable) for (const x of writable.indexedPaths()) if (isUnderPath(x, p)) out.add(x);
+      if (writable) for (const x of writable.indexedPaths()) if (isUnder(x, p)) out.add(x);
       return [...out];
     };
     for (const m of moves) {
@@ -595,7 +602,15 @@ export function createEditApplierImpl(deps: EditApplierDeps, options: EditApplie
       const bytes = await readOrNull(p).catch(() => null);
       const text = bytes ? tryDecode(bytes)?.text : undefined;
       if (text === undefined) continue;
-      links.update(p, buildSourceMap(parse(text, { rawSyntax: 'none' })));
+      // Through the page reader, which ends a page past the parser's limits (#186): such a page has no links.
+      const map = await (deps.pages ?? fallbackReader)
+        .read(text, p)
+        .then((s) => s.map)
+        .catch((err: unknown) => {
+          if (markdownRefusalOf(err) === null) throw err;
+          return EMPTY_MAP;
+        });
+      links.update(p, map);
     }
     writable?.updateFiles({ removed: [...removed].filter((p) => !added.has(p)), added });
   };
@@ -770,7 +785,7 @@ export function createEditApplierImpl(deps: EditApplierDeps, options: EditApplie
 }
 
 /**
- * Move cycles (IMPLEMENTATION 3.8 "Cycles … go through temporary names"): a move whose source is the target of an
+ * Move cycles go through temporary names: a move whose source is the target of an
  * earlier move of the same edit means the file that is there now (a swap `a → b, b → a`). The earlier move parks that
  * file under a temporary name first. Op indexes: `evacuate` (earlier move → what to park), `source` (later move → the
  * temporary name to move from).

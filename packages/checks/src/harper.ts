@@ -55,7 +55,7 @@ export const HARPER_RULES_OFF: readonly string[] = [
 ];
 
 /** Harper rules whose names start with one of these are off too (the `Expand…` family: `ExpandTimeShorthands`, …). */
-export const HARPER_RULE_PREFIXES_OFF: readonly string[] = ['Expand'];
+const HARPER_RULE_PREFIXES_OFF: readonly string[] = ['Expand'];
 
 /** Whether Harper's rule `name` is turned off by the app. */
 export function harperRuleOff(name: string): boolean {

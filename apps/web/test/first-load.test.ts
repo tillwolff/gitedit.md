@@ -18,7 +18,7 @@ const KB = 1024;
 const sizeOf = (f: string) => (f === 'assets/index-a.js' ? 100 * KB : 10 * KB);
 const budget = { startPage: 200 * KB, precache: 300 * KB };
 
-describe('firstLoadReport (the first-load budget, F58)', () => {
+describe('firstLoadReport (the first-load budget)', () => {
   const base = [
     chunk('assets/index-a.js', { isEntry: true, imports: ['assets/react-b.js'], viteMetadata: { importedCss: new Set(['assets/index-c.css']) } }),
     chunk('assets/react-b.js'),

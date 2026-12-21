@@ -11,7 +11,7 @@ import { diagramEditorPool } from './editorPool';
 import { treeHasDiagrams, warmDiagramEditorOnIntent } from './useWarmDiagramEditor';
 
 /**
- * The start-up preload of the draw.io editor (IMPLEMENTATION 3.9 "Start-up", setting `diagramEditorPreload`, D-30):
+ * The start-up preload of the draw.io editor (setting `diagramEditorPreload`, D-30):
  * on idle only where the editor's frame has a process of its own (`isolated`, the desktop; default here).
  */
 function setup(o: { drawio?: boolean; repository?: boolean; isolated?: boolean; readOnly?: boolean; web?: boolean } = {}) {
@@ -162,7 +162,7 @@ describe('DiagramEditorPreload', () => {
     expect(warmUp).not.toHaveBeenCalled();
   });
 
-  it('never boots on idle in the web app, even where the sandbox origin isolates the editor: draw.io loads on first use (F58)', async () => {
+  it('never boots on idle in the web app, even where the sandbox origin isolates the editor: draw.io loads on first use', async () => {
     const { s, warmUp } = setup({ isolated: true, web: true });
     expect(s.diagrams.editorIsolated).toBe(true);
     mount(s);
@@ -184,7 +184,7 @@ describe('DiagramEditorPreload', () => {
   });
 });
 
-describe('warmDiagramEditorOnIntent (hover on "Edit diagram" or on a diagram in a page, T26)', () => {
+describe('warmDiagramEditorOnIntent (hover on "Edit diagram" or on a diagram in a page)', () => {
   it('boots the editor where it shares the page, once, and not where it has its own process, in a read-only repository or with the setting off', async () => {
     const shared = setup({ isolated: false });
     await settle();
@@ -196,7 +196,7 @@ describe('warmDiagramEditorOnIntent (hover on "Edit diagram" or on a diagram in 
     warmDiagramEditorOnIntent(isolated.s);
     expect(isolated.warmUp).not.toHaveBeenCalled();
 
-    // The web app has no idle preload, so the pointer warms an isolated editor up too (T26, F58).
+    // The web app has no idle preload, so the pointer warms an isolated editor up too.
     const web = setup({ isolated: true, web: true });
     await settle();
     warmDiagramEditorOnIntent(web.s);

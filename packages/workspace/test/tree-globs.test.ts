@@ -2,8 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createFileFilter, resolveConfigText } from '../src/index';
 
 /**
- * `include` and `exclude` of `.gitedit/config.yml` are matched by `@gitedit/platform`'s own matcher (review round 3:
- * R3-8, and P2 and P8 of the review of its fixes). They are somebody else's text in a repository somebody else wrote,
+ * `include` and `exclude` of `.gitedit/config.yml` are matched by `@gitedit/platform`'s own matcher. They are somebody else's text in a repository somebody else wrote,
  * and picomatch froze on some of them: the workspace worker never delivered the page tree.
  *
  * picomatch is replaced here by a function that only notes what it was asked: a glob that reached it shows as a failed
@@ -43,7 +42,7 @@ describe('include and exclude globs of .gitedit/config.yml', () => {
     expect(asked).toEqual([]);
   });
 
-  it('answer at once for a glob that ends in backslashes, which picomatch never finished compiling (P2)', () => {
+  it('answer at once for a glob that ends in backslashes, which picomatch never finished compiling', () => {
     // `docs/x` and four backslashes: `createFileFilter` did not return, with no file needed.
     for (const glob of ['docs/x\\\\\\\\', '[\\\\\\\\', '*\\\\\\\\', 'a/\\\\\\\\\\\\', '{\\\\\\\\']) {
       const config = configOf(['**/*.md', glob], [glob]);
@@ -59,7 +58,7 @@ describe('include and exclude globs of .gitedit/config.yml', () => {
     expect(isTreeFile('docs/x\\')).toBe(true);
   });
 
-  it('answer at once for ++?++?…x and a file named with plus signs, which took picomatch seconds to minutes (P2)', () => {
+  it('answer at once for ++?++?…x and a file named with plus signs, which took picomatch seconds to minutes', () => {
     const glob = `${'++?'.repeat(8)}x`;
     const config = configOf(['**/*.md'], [glob]);
     expect(config.diagnostics).toEqual([]);
@@ -72,7 +71,7 @@ describe('include and exclude globs of .gitedit/config.yml', () => {
     expect(createFileFilter(configOf(['**'], [glob]))(`${'++a'.repeat(8)}x`)).toBe(false);
   });
 
-  it('are read as patterns whatever their stars and alternatives, with nothing said about them (P8)', () => {
+  it('are read as patterns whatever their stars and alternatives, with nothing said about them', () => {
     // Each of these was "not used as a pattern" before: [glob, a file it excludes, a file it does not].
     const refused: readonly (readonly [string, string, string])[] = [
       ['v*.*.*/**', 'v1.2.3/a.md', 'v1.2/a.md'],

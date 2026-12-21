@@ -4,7 +4,7 @@ import { applyEdits, mapRange, normalizeEdits, type TextEdit } from '@gitedit/te
 import { checkPage, planAutofix, planFix, quoteAt, quoteHolds, reanchor, type Problem } from '../src/index';
 import { ctxOf, fakeEngine } from './helpers';
 
-/** Anchoring and autofix planning (CONTRACTS 3.7; FR-CHECK-03, FR-CHECK-08, FR-CHECK-09). */
+/** Anchoring and autofix planning (FR-CHECK-03, FR-CHECK-08, FR-CHECK-09). */
 
 const CONFIG = JSON.stringify({ terminology: [{ use: 'GitHub', avoid: ['Github'] }] });
 const problemsOf = (text: string) => checkPage({ path: 'docs/a.md', text }, ctxOf({ config: CONFIG, spelling: fakeEngine() }));

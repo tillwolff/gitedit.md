@@ -80,8 +80,8 @@ function definitionLink(d: DefinitionRef): LinkRef {
   };
 }
 
-/** Anchors that exist on this page besides heading slugs: HTML `id`/`name` attributes and footnotes. */
-function extraAnchors(pc: PageContext): string[] {
+/** Anchors that exist on a page besides heading slugs: HTML `id`/`name` attributes and footnotes. */
+export function extraAnchors(root: Nodes): string[] {
   const out: string[] = [];
   const visit = (n: Nodes): void => {
     if (n.type === 'html') {
@@ -95,7 +95,7 @@ function extraAnchors(pc: PageContext): string[] {
     }
     if ('children' in n) for (const c of n.children as Nodes[]) visit(c);
   };
-  visit(pc.doc.mdast);
+  visit(root);
   return out.filter(Boolean);
 }
 
@@ -230,7 +230,7 @@ export function checkLinks(pc: PageContext): Finding[] {
   const tables = fileTables(pc.ctx.files);
   const exists = existsIn(tables, pc.page);
   let own: string[] | undefined;
-  const ownSlugs = (): string[] => (own ??= [...map.headings.map((h) => h.slug), ...extraAnchors(pc)]);
+  const ownSlugs = (): string[] => (own ??= [...map.headings.map((h) => h.slug), ...extraAnchors(pc.doc.mdast)]);
   const anchors = (p: RelPath): readonly string[] | undefined => (p === pc.page ? ownSlugs() : pc.ctx.headings(p));
   const external = pc.ctx.external;
 

@@ -16,8 +16,8 @@ import { useRepositoryReadOnly } from '../services/readOnly';
 const RecoveryDialog = lazy(() => import('./recovery/RecoveryDialog').then((m) => ({ default: m.RecoveryDialog })));
 
 /**
- * Shows the overlay the URL names (`overlay=`, its `o.*` params): each overlay lives in a file of its own in this folder
- * (T24), this host only picks it. Escape closes every overlay but the diagram editor and the recovery dialog, which
+ * Shows the overlay the URL names (`overlay=`, its `o.*` params): each overlay lives in a file of its own in this folder,
+ * this host only picks it. Escape closes every overlay but the diagram editor and the recovery dialog, which
  * handle it themselves. In a read-only repository (the web app's, D-60) the diagram editor and the unused files (which
  * deletes them) do not open, even from a URL.
  */

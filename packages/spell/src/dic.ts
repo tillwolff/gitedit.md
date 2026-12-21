@@ -116,7 +116,7 @@ export function needsHiddenCapitalized(capType: number, flags: FlagSet, forbidde
   return (capType === HUHCAP || capType === HUHINITCAP || (capType === ALLCAP && flags.size > 0)) && !hasFlag(flags, forbidden);
 }
 
-export interface DicStats {
+interface DicStats {
   readonly entries: number;
   readonly phonetic: readonly PhoneticField[];
 }

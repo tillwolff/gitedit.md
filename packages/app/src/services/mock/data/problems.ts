@@ -184,6 +184,17 @@ export const MOCK_PROBLEM_PAGES: readonly MockPage[] = [
 ];
 
 /**
+ * A page nested deeper than the Markdown parser's limit (#186; dev:web `&too-complex=1`; PageTooComplexRead,
+ * PageTooComplexEdit): 130 quotes inside each other. Read shows its text as written and Edit its Markdown source, each
+ * under a notice.
+ */
+export const MOCK_TOO_COMPLEX_PAGE: MockPage = {
+  path: 'docs/runbooks/nested-quotes.md',
+  lastCommit: MOCK_COMMITS.runbooks,
+  text: `# Nested quotes\n\nA page someone pushed, with quotes inside quotes:\n\n${'>'.repeat(130)} The innermost quote.\n`,
+};
+
+/**
  * `.gitedit/checks.json` of the seeded repository: the terminology behind the board's "Github" problems. Orphan pages
  * are off, as in a repository whose navigation lives elsewhere: the mock's home page links to few pages, and the board
  * shows none.

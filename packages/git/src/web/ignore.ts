@@ -1,12 +1,8 @@
 /**
  * `.gitignore` for the web engine, as git reads it (`dir.c`): which untracked files and folders status leaves out and
- * `add` does not take (review round 3, R3-13).
- *
- * isomorphic-git's own `isIgnored` makes a regular expression of every line of a repository's `.gitignore`, and such a
- * line is somebody else's text: `*?*?*?*?*?*?*?*?*?*?*?*?zz` took it half a second for a new file with a name of 27
- * characters, 15 seconds for 35 and over a minute for 43, on every status, which froze the worker that holds the
- * repository as soon as there was one new file. It also read the files again for every path. Here the lines are
- * matched as git matches them (`path-pattern.ts`, {@link compileWildmatch}), and each file is read once for a reader.
+ * `add` does not take. A repository's `.gitignore` is somebody else's text, so lines are matched as git matches them
+ * (`path-pattern.ts`, {@link compileWildmatch}) rather than as regular expressions (isomorphic-git's `isIgnored`, which
+ * one crafted line froze for minutes), and each file is read once per reader.
  *
  * What git does and this follows (checked against `git check-ignore` in `test/web-ignore.test.ts`):
  * - The `.gitignore` of the path's folder counts before the ones above it, those before `.git/info/exclude`; in a
@@ -17,29 +13,15 @@
  * - The file as bytes: a byte order mark at its start is skipped, a carriage return before a line feed is not part of
  *   the line, a NUL ends a line.
  *
- * **What one status can cost is this module's choice, not the repository's** (the review of the round 3 fixes, P5).
- * git itself has no bound here, and pays for it: 60 times `**` and a slash in one line of a `.gitignore` keep
- * `git status` of git 2.43 busy for seconds where 50 new files lie four folders deep, and a megabyte of them ends it
- * with a crash.
- * - A file is read up to {@link MAX_IGNORE_FILE_BYTES} (a megabyte; the engine's file system is asked for no more
- *   than that and one byte). git reads a file of any size. A larger file is not used at all.
- * - A line longer than {@link MAX_IGNORE_LINE_BYTES} is not used. git has no such bound either.
- * - Lines without a wildcard and lines such as `*.log` are compared without the matcher, as git does, so 50,000
- *   ordinary lines cost a comparison of a few bytes each for every new file. A line's matcher is made when a path
- *   first reaches it, in at most five bytes for each of its bytes and 32 for each different set.
- * - For one path, the lines of one file take at most the file's bytes times the path's bytes in steps.
+ * Bounds git does not have, so the repository cannot choose what one status costs (`test/web-pattern-bounds.test.ts`):
+ * a file is read up to {@link MAX_IGNORE_FILE_BYTES}, a line up to {@link MAX_IGNORE_LINE_BYTES}; plain lines and
+ * `*.ext` are compared without the matcher; one path costs at most the file's bytes times the path's bytes in steps.
+ * What is over a bound ignores nothing (the reader fails open: a file more is listed, never one fewer): a line too long
+ * matches nothing, or with `!` takes every path back in; a file too large takes every path below its folder back in.
+ * A pattern git versions read differently (`**` right after a plain start, `path-pattern.ts`) is read as git since its
+ * fix reads it, which ignores fewer paths.
  *
- * **Where a line or a file is not used, nothing is ignored because of it** (the reader fails open): a file listed as
- * new that git would ignore is a nuisance, a file left out of status and of a commit that git would take is not seen.
- * So a line too long is read as matching nothing, or, with `!` in front, as taking every path back in; a file too
- * large as one line that takes every path back in (so nothing below its folder is ignored by a file above it).
- *
- * The pattern shape git versions read differently (`**` right after a plain start, `path-pattern.ts`) is read as git
- * since its fix reads it. git before the fix (2.43 among them) ignores more paths with such a line, never fewer, so
- * this too errs towards listing a file.
- *
- * Not read: `core.excludesFile` and the user's own ignore file outside the repository, which the browser cannot see
- * (isomorphic-git did not read them either).
+ * Not read: `core.excludesFile` and the user's own ignore file outside the repository, which the browser cannot see.
  */
 import * as iso from 'isomorphic-git';
 import type { IsoGitFs } from './fs';
@@ -96,7 +78,7 @@ const TOO_LARGE: readonly PathPattern[] = [everyPath({ negative: true })];
  * out; a line or a file over the module's bounds is read as the module comment says. The patterns point into the
  * bytes given, which have to stay as they are.
  */
-export function parseIgnore(text: string | Uint8Array, o: { readonly ignoreCase?: boolean } = {}): readonly PathPattern[] {
+function parseIgnore(text: string | Uint8Array, o: { readonly ignoreCase?: boolean } = {}): readonly PathPattern[] {
   if (text.length > MAX_IGNORE_FILE_BYTES) return TOO_LARGE;
   const b = typeof text === 'string' ? utf8.encode(text) : text;
   if (b.length > MAX_IGNORE_FILE_BYTES) return TOO_LARGE;

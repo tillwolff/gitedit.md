@@ -9,7 +9,7 @@ import { STRUCTURES } from './fixtures/structures';
 import { schema } from './helpers';
 
 /**
- * S-1 performance (IMPLEMENTATION 3.4): on a ~1,000-line page, p95 per keystroke of printer + block re-parse +
+ * S-1 performance: on a ~1,000-line page, p95 per keystroke of printer + block re-parse +
  * verify < 1 ms; projection of the page < 300 ms.
  *
  * Numbers depend heavily on the machine and its load (other test files run in parallel). The `calibration` line

@@ -2,11 +2,11 @@ import { defaultHandlers, toHast, type Handlers, type State } from 'mdast-util-t
 import { raw } from 'hast-util-raw';
 import type { Element, Root as HastRoot } from 'hast';
 import type { Code, FootnoteReference, Html, Root, RootContent } from 'mdast';
-import { normalizeUri } from './links';
+import { normalizeUri } from '@gitedit/markdown';
 import { sanitizeTree, tagfilter, tagfilterTree } from './sanitize';
 
 /**
- * mdast → hast for one render unit (IMPLEMENTATION 3.5): `mdast-util-to-hast` with
+ * mdast → hast for one render unit: `mdast-util-to-hast` with
  * - an empty clobber prefix (the sanitize pass adds `user-content-` exactly once),
  * - code fences, `$…$` / `$$…$$` math and Mermaid replaced by **placeholders** that survive sanitizing (a `div`/`span`
  *   holding one private-use marker text with a per-render nonce). After sanitize, the trusted transforms swap them
@@ -16,7 +16,7 @@ import { sanitizeTree, tagfilter, tagfilterTree } from './sanitize';
  * - raw HTML through the GFM tagfilter, then `hast-util-raw` only when the unit has HTML nodes,
  * then `hast-util-sanitize` with the GitHub schema.
  */
-export type PlaceholderKind = 'code' | 'mermaid' | 'math-inline' | 'math-display' | 'fence';
+type PlaceholderKind = 'code' | 'mermaid' | 'math-inline' | 'math-display' | 'fence';
 
 export interface Placeholder {
   readonly kind: PlaceholderKind;
@@ -38,7 +38,7 @@ export interface ConvertContext {
 
 export const PLACEHOLDER_CHAR = '\uE000';
 
-export function placeholderText(nonce: string, index: number): string {
+function placeholderText(nonce: string, index: number): string {
   return `${PLACEHOLDER_CHAR}${nonce}:${index}${PLACEHOLDER_CHAR}`;
 }
 

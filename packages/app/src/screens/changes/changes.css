@@ -1,4 +1,4 @@
-/* Changes left panel and commit form (Changes.md §2.1). Prefix `ge-chg-`. */
+/* Changes left panel and commit form. Prefix `ge-chg-`. */
 
 .ge-chg-main {
   flex-grow: 1;
@@ -255,6 +255,7 @@
   margin: 4px 0 0;
   max-height: 120px;
   overflow: auto;
+  scrollbar-gutter: stable;
   padding: 6px 8px;
   border-radius: 6px;
   background: var(--ge-paper);

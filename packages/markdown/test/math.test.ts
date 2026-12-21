@@ -11,7 +11,7 @@ const blocks = (src: string): string =>
     .join(' | ');
 
 /**
- * FR-MD-05 / IMPLEMENTATION 3.5 rule table. `GH` rows are GitHub's observed behaviour; `Q-29` rows are our
+ * FR-MD-05 rule table. `GH` rows are GitHub's observed behaviour; `Q-29` rows are our
  * deliberate differences. Notation: T(text) M$(inline $…$) M$$(inline $$…$$) M$`(code variant) D(display) C(code).
  */
 const RULES: readonly (readonly [rule: string, input: string, expected: string])[] = [

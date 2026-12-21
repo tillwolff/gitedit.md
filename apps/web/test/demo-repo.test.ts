@@ -1,7 +1,7 @@
 // @vitest-environment node
 /**
- * The demo's sample repository zip (`demo-repo.ts`, F48): a real git repository, and the same bytes on every machine,
- * in every time zone and with any git config, as the reproducible web build needs (F58, `pnpm verify:web`).
+ * The demo's sample repository zip (`demo-repo.ts`): a real git repository, and the same bytes on every machine,
+ * in every time zone and with any git config, as the reproducible web build needs (`pnpm verify:web`).
  */
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -35,7 +35,7 @@ function buildWith(env: Record<string, string>): Uint8Array {
   }
 }
 
-describe('the demo repository zip (F48, F58)', () => {
+describe('the demo repository zip', () => {
   it('is the same in every time zone and with any git config, and is the fixture as git sees it', () => {
     writeFileSync(join(dir, 'empty'), '');
     const odd = join(dir, 'odd-gitconfig');

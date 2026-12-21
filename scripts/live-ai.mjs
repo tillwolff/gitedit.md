@@ -1,4 +1,4 @@
-// `pnpm test:live-ai` (T13, T14, NFR-13): the AI checks against real models. Not part of `pnpm test:all`: they need
+// `pnpm test:live-ai` (NFR-13): the AI checks against real models. Not part of `pnpm test:all`: they need
 // API keys, cost money and depend on the model. The Live AI checks workflow (.github/workflows/live-ai.yml) runs them
 // before every beta and release; run them by hand after changing a prompt or a tool description.
 //

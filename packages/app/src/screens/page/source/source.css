@@ -1,6 +1,6 @@
 /*
- * Page screen: Source body (owner: editor team, screens/page/source). Values from design-specs/Source.md §2.1, §2.4,
- * §2.5. Source tokens, gutter and active line are styled by @gitedit/editor; the compact preview by
+ * Page screen: Source body (owner: editor team, screens/page/source). Source
+ * tokens, gutter and active line are styled by @gitedit/editor; the compact preview by
  * @gitedit/render/styles.css (`.ge-markdown--preview`). Tokens only.
  */
 .ge-pagesource {
@@ -56,7 +56,7 @@
   flex-grow: 1;
 }
 
-/* Preview pane (Source.md §2.5): 420px compact article, scrolls in sync with the source. */
+/* Preview pane: 420px compact article, scrolls in sync with the source. */
 .ge-pagesource__preview {
   flex-grow: 1;
   min-width: 0;
@@ -68,6 +68,7 @@
   flex-grow: 1;
   min-height: 0;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   overflow-x: hidden;
 }
 .ge-pagesource__preview-scroller > .ge-markdown {

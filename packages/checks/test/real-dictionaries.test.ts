@@ -247,7 +247,7 @@ describe('real dictionaries: planted misspellings are reported exactly', () => {
     expect(words(text, run(text, engine({ projectWords }))).map(([w]) => w)).toEqual(['repository']);
   });
 
-  it('checks a paragraph in another installed language with that language too (F33)', () => {
+  it('checks a paragraph in another installed language with that language too', () => {
     const text = [
       '---\nlang: de\n---\n',
       '# Einleitung\n',

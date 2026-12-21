@@ -1,5 +1,6 @@
 import { isAbortError } from '@gitedit/platform';
 import type { ToastContent } from '@gitedit/ui';
+import { isMarkdownPath } from '@gitedit/workspace';
 import type { AppServices, KeptStashView, OverlapView, PutBackOutcomeView } from '../../services/types';
 import { describeError, keptStashOf, toAppErrorView } from '../../services/errors';
 import { plural } from '../../services/format';
@@ -41,16 +42,25 @@ export function putBackToast(outcome: PutBackOutcomeView): ToastContent {
   const files = outcome.overlaps;
   if (files.length === 0) return { title: 'Your changes are back', tone: 'success' };
   const one = files.length === 1 ? files[0]! : null;
-  const page = one && /\.(md|markdown)$/i.test(one.path) ? one : null;
-  const markers = (page?.kind ?? 'markers') === 'markers';
   return {
     title: one ? `Your edit of ${one.title} overlaps a change made since` : 'Your edits overlap changes made since',
     description: `Your changes are back. ${overlapSentence(files)}`,
     tone: 'error',
-    action: page
-      ? { label: `Open ${page.title}`, onAction: () => navigate({ screen: 'page', path: page.path, ...(markers ? { mode: 'source' as const } : {}) }) }
-      : { label: 'Review changes', onAction: () => navigate({ screen: 'changes' }) },
+    action: overlapAction(files),
   };
+}
+
+/**
+ * The action of an overlap toast: one page opens (in Source when it holds git's markers, which Read and Edit render as
+ * a heading underline), several files open Changes.
+ */
+export function overlapAction(files: readonly OverlapView[]): NonNullable<ToastContent['action']> {
+  const one = files.length === 1 ? files[0]! : null;
+  const page = one && isMarkdownPath(one.path) ? one : null;
+  const markers = (page?.kind ?? 'markers') === 'markers';
+  return page
+    ? { label: `Open ${page.title}`, onAction: () => navigate({ screen: 'page', path: page.path, ...(markers ? { mode: 'source' as const } : {}) }) }
+    : { label: 'Review changes', onAction: () => navigate({ screen: 'changes' }) };
 }
 
 /** What putting them back left in the overlapping files (`OverlapView.kind`; git's "us" is the version there now). */
@@ -60,7 +70,15 @@ function overlapSentence(files: readonly OverlapView[]): string {
     return `${one.title} has the version there now, and yours is next to it as ${one.copy.title}: keep the one you want and delete the other.`;
   if (one?.kind === 'deleted-remote') return `${one.title} was deleted since, and your version is still here: keep it or delete it.`;
   if (one?.kind === 'deleted-mine') return `You had deleted ${one.title}, but it changed since, so it is still here: delete it again if you do not need it.`;
-  if (one) return 'The page now has both versions, between lines of <<<<<<< and >>>>>>>: keep what you want and delete the rest.';
+  return markersSentence(files);
+}
+
+/**
+ * The overlap sentence for one page, or several files, that hold both versions between git's markers (or the user's
+ * version of a file next to it, marked "(mine)"); shared with Sync's overlap toast.
+ */
+export function markersSentence(files: readonly OverlapView[]): string {
+  if (files.length === 1) return 'The page now has both versions, between lines of <<<<<<< and >>>>>>>: keep what you want and delete the rest.';
   if (files.every((f) => (f.kind ?? 'markers') === 'markers'))
     return `${plural(files.length, 'page')} now have both versions, between lines of <<<<<<< and >>>>>>>: keep what you want and delete the rest.`;
   const copies = files.some((f) => f.kind === 'copy');

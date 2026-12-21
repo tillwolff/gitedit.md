@@ -5,7 +5,7 @@ import { PARITY_REPO_PATH } from './git-host.setup';
 import { watchProblems } from './problems';
 
 /**
- * Feature parity on the web (the web plan's phase 4, F57): what a repository opened in the browser does as in the
+ * Feature parity on the web: what a repository opened in the browser does as in the
  * desktop app. Search finds page text, page history follows a page across its rename, Export as HTML downloads the
  * page, Print and Export as PDF open the browser's print dialog, and grammar checks load Harper's WebAssembly. Under
  * the enforced CSP; fails on a violation or an uncaught error.
@@ -62,7 +62,7 @@ async function stubPrintDialogs(page: Page): Promise<() => Promise<{ title: stri
   return () => page.evaluate(() => (window as unknown as { gePrinted: { title: string; text: string }[] }).gePrinted);
 }
 
-test('searches, follows a page across its rename, prints and exports in the browser (F57)', async ({ page }) => {
+test('searches, follows a page across its rename, prints and exports in the browser', async ({ page }) => {
   test.setTimeout(120_000);
   const problems = watchProblems(page);
   await page.goto('/');
@@ -126,7 +126,7 @@ test('searches, follows a page across its rename, prints and exports in the brow
   problems.check();
 });
 
-test('checks grammar with Harper in the browser (F57, FR-CHECK-22)', async ({ page }) => {
+test('checks grammar with Harper in the browser (FR-CHECK-22)', async ({ page }) => {
   test.setTimeout(120_000);
   const problems = watchProblems(page);
   await page.goto('/');
@@ -151,7 +151,7 @@ test('checks grammar with Harper in the browser (F57, FR-CHECK-22)', async ({ pa
   problems.check();
 });
 
-test('downloads a spelling language from the web app itself, with no CDN in the CSP (F57, FR-CHECK-13)', async ({ page }) => {
+test('downloads a spelling language from the web app itself, with no CDN in the CSP (FR-CHECK-13)', async ({ page }) => {
   test.setTimeout(120_000);
   const problems = watchProblems(page);
   const response = await page.goto('/');

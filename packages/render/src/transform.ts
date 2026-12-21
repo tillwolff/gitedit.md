@@ -5,13 +5,13 @@ import { transformAlert } from './alerts';
 import { PLACEHOLDER_CHAR, type Placeholder } from './convert';
 import { replaceEmoji } from './emoji';
 import { plainCodeHtml, type ShikiHighlighter } from './highlight';
-import { defaultClassifyLink, resolveAssetSrc, rewriteSrcset } from './links';
+import { defaultClassifyLink, resolveAssetSrc, rewriteSrcset, safeDecode } from './links';
 import { mathErrorMessage } from './math';
 import type { HeadingInfo, Plan } from './plan';
 import type { CodeHighlighter, MathRenderer, RenderDiagnostic, RenderedLinkKind, RendererExtension, RenderHooks } from './types';
 
 /**
- * Trusted transforms after sanitizing (IMPLEMENTATION 3.5): heading anchors, alerts, emoji, KaTeX, Shiki, code label +
+ * Trusted transforms after sanitizing: heading anchors, alerts, emoji, KaTeX, Shiki, code label +
  * copy button, link classification, asset URLs and `data-src-from/to` offsets. Offsets and Mermaid lines are written
  * **relative to the unit** (`data-src-from="@12"`) so cached HTML stays valid when the block moves; the pipeline makes
  * them absolute when it assembles the result.
@@ -163,14 +163,6 @@ function transformLink(ctx: TransformContext, node: Element): boolean {
   return false;
 }
 
-function safeDecode(s: string): string {
-  try {
-    return decodeURIComponent(s);
-  } catch {
-    return s;
-  }
-}
-
 function transformImage(ctx: TransformContext, node: Element): void {
   const props = node.properties;
   const src = typeof props['src'] === 'string' ? props['src'] : undefined;
@@ -186,7 +178,7 @@ function transformImage(ctx: TransformContext, node: Element): void {
     } else if (resolved && path !== null) {
       props['src'] = resolved.url;
       props['dataAssetPath'] = path;
-      // Plain `.drawio` files are not images; the diagram viewer mounts on `data-drawio` (FR-MD-08, later).
+      // Plain `.drawio` files are not images; the diagram viewer mounts on `data-drawio` (FR-MD-08).
       if (/\.drawio$/i.test(path)) props['dataDrawio'] = path;
     } else {
       delete props['src'];
@@ -284,7 +276,7 @@ function walk(ctx: TransformContext, parent: Parents, emoji: boolean, pending: P
 }
 
 /**
- * MathJax's rendering of a formula KaTeX rejected (F26, `MathRenderer.renderFallback`), or `null` when there is no
+ * MathJax's rendering of a formula KaTeX rejected (`MathRenderer.renderFallback`), or `null` when there is no
  * fallback or MathJax rejects it too (the caller then shows KaTeX's error, which names the problem more precisely).
  */
 async function mathFallback(ctx: TransformContext, tex: string, display: boolean): Promise<string | null> {

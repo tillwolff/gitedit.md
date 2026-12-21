@@ -100,17 +100,68 @@ export function sourceDiff(oldText: string, newText: string, o: SourceDiffOption
   return { hunks, additions, deletions, lines, context, ignoreWhitespace };
 }
 
-const ATX = /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/;
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 const SETEXT = /^ {0,3}(=+|-+)[ \t]*$/;
 
 /** Plain heading text: inline markup stripped. */
 export function headingText(raw: string): string {
-  return raw
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+  return unlink(raw)
     .replace(/[*_`~]+/g, '')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+const isBlank = (c: string | undefined) => c === ' ' || c === '\t';
+const LINE_BREAK = /[\n\r\u2028\u2029]/;
+
+/**
+ * ATX heading text of `line`, or `null` when it is no ATX heading. Same result as
+ * `/^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/` (group 2, `''` when absent), as a linear scan: the regex
+ * backtracks polynomially on long runs of blanks (#196, CodeQL js/polynomial-redos).
+ */
+export function atxHeadingText(line: string): string | null {
+  let i = 0;
+  while (i < 3 && line[i] === ' ') i++;
+  let j = i;
+  while (line[j] === '#') j++;
+  if (j === i || j - i > 6 || (j < line.length && !isBlank(line[j])) || LINE_BREAK.test(line.slice(j))) return null;
+  let from = j;
+  while (isBlank(line[from])) from++;
+  // The lazy text stops before the trailing blanks, or before ` ##` closing hashes preceded by blanks.
+  let to = line.length;
+  while (to > from && isBlank(line[to - 1])) to--;
+  let hashes = to;
+  while (hashes > from && line[hashes - 1] === '#') hashes--;
+  if (hashes < to) {
+    let blanks = hashes;
+    while (blanks > from && isBlank(line[blanks - 1])) blanks--;
+    if (blanks < hashes) to = blanks;
+  }
+  return line.slice(from, to);
+}
+
+/**
+ * Replaces links and images by their label. Same result as `raw.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')`, as a
+ * linear scan: the regex rescans to the end of the text from every `[` (#196, CodeQL js/polynomial-redos).
+ */
+export function unlink(raw: string): string {
+  let out = '';
+  let last = 0;
+  let close = -2;
+  let paren = -2;
+  for (let open = raw.indexOf('['); open !== -1; open = raw.indexOf('[', open + 1)) {
+    // `[^\]]*` ends at the first `]`; `[^)]*` at the first `)` after `](`. Both searches only move forward.
+    if (close !== -1 && close <= open) close = raw.indexOf(']', open + 1);
+    if (close === -1) break;
+    if (raw[close + 1] !== '(') continue;
+    if (paren !== -1 && paren < close + 2) paren = raw.indexOf(')', close + 2);
+    if (paren === -1) break;
+    const start = open > last && raw[open - 1] === '!' ? open - 1 : open;
+    out += raw.slice(last, start) + raw.slice(open + 1, close);
+    last = paren + 1;
+    open = paren;
+  }
+  return out + raw.slice(last);
 }
 
 /**
@@ -134,11 +185,11 @@ export function headingIndex(lines: readonly string[]): (string | undefined)[] {
       if (f && f[1]![0] === fence[0] && f[1]!.length >= fence.length && line.trim() === f[1]) fence = null;
     } else if (f) fence = f[1]!;
     else {
-      const h = ATX.exec(line);
-      if (h) current = headingText(h[2] ?? '');
+      const h = atxHeadingText(line);
+      if (h !== null) current = headingText(h);
       else if (n > start && SETEXT.test(line)) {
         const prev = lines[n - 1]!;
-        if (prev.trim() && !ATX.test(prev) && !/^ {0,3}([-*+]|\d+[.)])\s/.test(prev) && !/^ {0,3}>/.test(prev)) {
+        if (prev.trim() && atxHeadingText(prev) === null && !/^ {0,3}([-*+]|\d+[.)])\s/.test(prev) && !/^ {0,3}>/.test(prev)) {
           current = headingText(prev);
           if (n > 0) out[n - 1] = current;
         }

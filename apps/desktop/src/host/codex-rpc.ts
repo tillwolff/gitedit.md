@@ -37,7 +37,7 @@ export interface ChildProcessLike {
   on(event: 'error', listener: (err: Error) => void): unknown;
 }
 
-export interface CodexRpcOptions {
+interface CodexRpcOptions {
   readonly child: ChildProcessLike;
   /** A notification (any method; the caller picks the ones it knows). */
   readonly onNotification?: (method: string, params: unknown) => void;

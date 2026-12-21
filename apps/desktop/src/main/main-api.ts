@@ -29,7 +29,6 @@ export interface WindowRegistry {
 
 export interface MainApiDeps {
   readonly windows: WindowRegistry;
-  readonly dev: boolean;
   readonly recent: RecentRepositoryStore;
   /** Lets the host read files the user picked (HostMainApi.allowPickedFiles). */
   readonly allowPickedFiles: (absPaths: readonly string[]) => Promise<void>;
@@ -53,13 +52,13 @@ export interface MainApiDeps {
   readonly mcpCommand: () => { path: string; args: string[] } | null;
   /** The updater (`updater.ts`, D-35), shared by every window. */
   readonly updates: MainUpdates;
-  /** The network-level backstop of "Images from other websites: Click to load" (B7), shared by every window. */
+  /** The network-level backstop of "Images from other websites: Click to load", shared by every window. */
   readonly remoteImages?: RemoteImageBackstop;
 }
 
 /** {@link MainApi.allowRemoteImages}: at most this many URLs per call, each at most this long. */
-export const MAX_REMOTE_IMAGE_URLS = 1000;
-export const MAX_REMOTE_IMAGE_URL_LENGTH = 8192;
+const MAX_REMOTE_IMAGE_URLS = 1000;
+const MAX_REMOTE_IMAGE_URL_LENGTH = 8192;
 
 /** What the windows may ask of the updater (MainApi v7). */
 export interface MainUpdates {
@@ -87,10 +86,10 @@ const CONFIRM_TEXT: Record<RepositoryFolderPurpose, { readonly message: string; 
 /**
  * The MainApi for one window (owner: desktop). Dialogs, shell, windows, theme, recent repositories, the git program's
  * file dialog, opening the repository's checks files (`repo-files.ts`), updates (D-35), print and export
- * (`documents.ts`, FR-MD-13). Accounts are deferred.
+ * (`documents.ts`, FR-MD-13), and GitHub account status, sign-in and sign-out (`github-account.ts`).
  */
 export function createMainApi(win: BrowserWindow, deps: MainApiDeps): MainApi {
-  const { windows, dev, recent, folders } = deps;
+  const { windows, recent, folders } = deps;
   /** The native confirmation for a repository folder the renderer named (NFR-07): Cancel is the default button. */
   const askForFolder = async (absPath: string, purpose: RepositoryFolderPurpose) => {
     const text = CONFIRM_TEXT[purpose];
@@ -107,22 +106,8 @@ export function createMainApi(win: BrowserWindow, deps: MainApiDeps): MainApi {
     return r.response === 0;
   };
   const documents = createWindowDocuments(win);
-  const platform = process.platform === 'darwin' ? 'mac' : process.platform === 'win32' ? 'win' : 'linux';
   return {
     ...createPingHandler('main'),
-    async getAppInfo() {
-      return {
-        name: 'GitEdit.md',
-        version: app.getVersion(),
-        os: platform,
-        arch: process.arch,
-        electron: process.versions.electron ?? '',
-        chrome: process.versions.chrome ?? '',
-        node: process.versions.node,
-        locale: app.getLocale(),
-        dev,
-      };
-    },
     async pickFolder(o) {
       const r = await dialog.showOpenDialog(win, {
         title: o?.title ?? 'Open folder',
@@ -231,7 +216,6 @@ export function createMainApi(win: BrowserWindow, deps: MainApiDeps): MainApi {
       }
     },
     recentRepositories: () => recent.list(),
-    forgetRecentRepository: (absRoot) => recent.remove(absRoot),
     async consumeLaunchPath() {
       return windows.takeLaunchPath(win);
     },
@@ -253,9 +237,6 @@ export function createMainApi(win: BrowserWindow, deps: MainApiDeps): MainApi {
         urls.every((u: unknown) => typeof u === 'string' && u.length <= MAX_REMOTE_IMAGE_URL_LENGTH && /^https?:/i.test(u));
       if (!valid) throw new GitEditError('INVALID_ARGUMENT', `allowRemoteImages takes at most ${MAX_REMOTE_IMAGE_URLS} http(s) URLs.`);
       deps.remoteImages?.allow(urls);
-    },
-    async newWindow() {
-      windows.create();
     },
     async windowState() {
       return windowStateOf(win);
@@ -285,7 +266,7 @@ export function createMainApi(win: BrowserWindow, deps: MainApiDeps): MainApi {
       const failure = await shell.openPath(file);
       if (failure) throw new GitEditError('UNSUPPORTED', failure);
     },
-    // FR-REPO-03: GitHub in the browser (device flow, F3) or with a personal access token; the token stays in main and
+    // FR-REPO-03: GitHub in the browser (device flow) or with a personal access token; the token stays in main and
     // the host, the renderer gets the state.
     async accountStatus(provider) {
       return provider === 'github' ? deps.github.status() : { provider: String(provider), state: 'signed-out' };

@@ -41,7 +41,8 @@ export function openAiRequestBody(req: ModelRequest): Record<string, unknown> {
   };
 }
 
-function stripSchemaKeyword(schema: Readonly<Record<string, unknown>>): Record<string, unknown> {
+/** A tool's input schema without its `$schema` keyword, as the OpenAI formats' tool `parameters`. */
+export function stripSchemaKeyword(schema: Readonly<Record<string, unknown>>): Record<string, unknown> {
   const { $schema: _drop, ...rest } = schema as Record<string, unknown>;
   return rest;
 }

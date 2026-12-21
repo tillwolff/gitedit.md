@@ -69,7 +69,7 @@ export type RelayMessage =
   | { readonly t: 'cancel'; readonly id: string };
 
 /** Most bytes one line may have (a page or an image as base64). */
-export const MAX_LINE_BYTES = 32 * 1024 * 1024;
+const MAX_LINE_BYTES = 32 * 1024 * 1024;
 
 export function endpointFile(userDataDir: string): string {
   return join(userDataDir, 'mcp', 'endpoint.json');

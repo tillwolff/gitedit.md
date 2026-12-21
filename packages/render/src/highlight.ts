@@ -6,7 +6,7 @@ import githubDark from 'shiki/themes/github-dark.mjs';
 import type { CodeHighlighter } from './types';
 
 /**
- * Shiki 4 (FR-MD-06, IMPLEMENTATION 3.5 "Code"): the JavaScript regex engine (no WASM, no `unsafe-eval`; CSP 3.11),
+ * Shiki 4 (FR-MD-06): the JavaScript regex engine (no WASM, no `unsafe-eval` in the CSP),
  * the fine-grained core with **grammars loaded on demand** (each `@shikijs/langs/<id>` is its own chunk in the worker
  * bundle), both themes at once through CSS: every token gets `color: light-dark(<light>, <dark>)` plus
  * `--shiki-light` / `--shiki-dark` variables, so the HTML does not depend on the theme and survives a theme switch
@@ -16,7 +16,7 @@ import type { CodeHighlighter } from './types';
  * - `color` (default): GitHub's colours as the `--ge-syntax-*` tokens of `@gitedit/ui/tokens.css`, which the code
  *   blocks of the editor use too. One theme whose colours are `var(--ge-syntax-…)`: the tokens are `light-dark()`
  *   pairs, so the HTML is theme-independent as well (it needs the tokens on the page).
- * - `mono`: the Main board's monochrome highlighting (design-specs/Main.md §2.4 item 10): commands and
+ * - `mono`: the Main board's monochrome highlighting: commands and
  *   keywords in weight 600-700, strings `#595959`, comments `#6B6B6B` italic, everything else ink; `diff` blocks keep
  *   the diff colours (colour is allowed for diffs). Light/dark pairs follow the neutral ramp of the tokens.
  * - `github`: Shiki's `github-light` / `github-dark` as literal colours (no tokens needed, e.g. export).
@@ -167,6 +167,7 @@ function langByName(name: string): LangInfo | undefined {
   return aliasMap.get(name);
 }
 
+/** Escapes `&`, `<`, `>` and `"` for HTML text and double-quoted attribute values. */
 export function escapeHtml(s: string): string {
   return s.replace(/[&<>"]/g, (c) => (c === '&' ? '&amp;' : c === '<' ? '&lt;' : c === '>' ? '&gt;' : '&quot;'));
 }

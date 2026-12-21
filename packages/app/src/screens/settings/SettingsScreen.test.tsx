@@ -4,6 +4,7 @@ import { GitEditError, ValueStore } from '@gitedit/platform';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { formatLocation, parseLocation, useLocation, type Route } from '../../router';
 import { ServicesProvider } from '../../services/context';
+import { contentWidthPatch } from '../../services/contentWidth';
 import { createMockServices, type MockAppServices, type MockOptions } from '../../services/mock/index';
 import type { AppServices, GitHubAccountState, GitProgramView, UpdateView } from '../../services/types';
 import { App } from '../../App';
@@ -174,7 +175,7 @@ describe('Settings: Appearance', () => {
     const s = mount();
     expect(pressed('Theme')).toEqual(['Follow the system']);
     expect(pressed('Text size')).toEqual(['100%']);
-    expect(pressed('Page width')).toEqual(['Normal']);
+    expect(pressed('Page width')).toEqual(['Default']);
     await user.click(segment('Theme', 'Dark'));
     expect(settingsOf(s).theme).toBe('dark');
     expect(pressed('Theme')).toEqual(['Dark']);
@@ -182,9 +183,50 @@ describe('Settings: Appearance', () => {
     expect(settingsOf(s).fontScale).toBe(125);
     await user.click(segment('Text size', '90%'));
     expect(settingsOf(s).fontScale).toBe(90);
-    await user.click(segment('Page width', 'Wide'));
-    expect(settingsOf(s).contentWidth).toBe('wide');
-    expect(pressed('Page width')).toEqual(['Wide']);
+    await user.click(segment('Page width', 'Full width'));
+    expect(settingsOf(s).contentWidth).toBe(2000);
+    expect(pressed('Page width')).toEqual(['Full width']);
+    expect(screen.getByTestId('settings-page-width-now').textContent).toContain('Now: as wide as the window allows');
+    // Custom before any width was dragged: the Wide of earlier versions.
+    await user.click(segment('Page width', 'Custom'));
+    expect(settingsOf(s).contentWidth).toBe(880);
+    expect(pressed('Page width')).toEqual(['Custom']);
+  });
+
+  it('Custom is the width dragged on a page, and comes back after Default (#180)', async () => {
+    const user = userEvent.setup();
+    const s = mount();
+    // What the page width dividers store when a drag ends.
+    await act(() => s.settings.update(contentWidthPatch(1040)));
+    expect(pressed('Page width')).toEqual(['Custom']);
+    await user.click(segment('Page width', 'Default'));
+    expect(settingsOf(s).contentWidth).toBe(680);
+    await user.click(segment('Page width', 'Custom'));
+    expect(settingsOf(s).contentWidth).toBe(1040);
+    // Pressed again while Custom, it keeps the width.
+    await user.click(segment('Page width', 'Custom'));
+    expect(settingsOf(s).contentWidth).toBe(1040);
+    // A drag back to Default or Full width is no custom width: Custom keeps the last one.
+    await act(() => s.settings.update(contentWidthPatch(2000)));
+    expect(pressed('Page width')).toEqual(['Full width']);
+    expect(settingsOf(s).contentWidthCustom).toBe(1040);
+  });
+
+  it('shows the page width set now and resets it to the default (#180)', async () => {
+    const user = userEvent.setup();
+    const s = mount();
+    const now = () => screen.getByTestId('settings-page-width-now');
+    const reset = () => within(now()).getByRole('button', { name: 'Reset to default' });
+    expect(now().textContent).toContain('Now: 680 px (default)');
+    expect(reset().hasAttribute('disabled') || reset().getAttribute('aria-disabled') === 'true').toBe(true);
+    // A width dragged on the page is Custom and shown here.
+    await act(() => s.settings.update(contentWidthPatch(1040)));
+    expect(pressed('Page width')).toEqual(['Custom']);
+    expect(now().textContent).toContain('Now: 1040 px');
+    await user.click(reset());
+    expect(settingsOf(s).contentWidth).toBe(680);
+    expect(pressed('Page width')).toEqual(['Default']);
+    expect(now().textContent).toContain('Now: 680 px (default)');
   });
 
   it('shows a setting that could not be saved, until dismissed', async () => {
@@ -560,7 +602,7 @@ describe('Settings: Checks', () => {
     expect(screen.getByText('This computer')).toBeTruthy();
   });
 
-  it('"Stop commits with a possible secret" writes commit.block of the repository settings file (F32, D-55)', async () => {
+  it('"Stop commits with a possible secret" writes commit.block of the repository settings file (D-55)', async () => {
     const user = userEvent.setup();
     const s = mount({ route: { screen: 'settings', section: 'checks' }, mock: { startWithRepository: true } });
     const name = 'Stop commits with a possible secret';
@@ -1097,7 +1139,7 @@ describe('Settings: Accounts', () => {
     expect(screen.getByText('Not signed in. Sign in to push and open pull requests without typing a password.')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Sign in to GitHub' }));
     const dialog = await screen.findByRole('dialog', { name: 'Sign in to GitHub' });
-    // The browser sign-in shows its code (F3); the user takes a token instead.
+    // The browser sign-in shows its code; the user takes a token instead.
     expect(await within(dialog).findByLabelText('Code WDJB-MJHT')).toBeTruthy();
     await user.click(within(dialog).getByRole('button', { name: 'Use a token' }));
     const token = await within(dialog).findByLabelText('Personal access token');

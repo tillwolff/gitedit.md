@@ -1,8 +1,9 @@
 import { useEffect, useRef, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
-import { formatShortcut, type OsId } from '@gitedit/platform';
+import type { OsId } from '@gitedit/platform';
 import { Button, Checkbox, Icon, IconButton, SegmentedControl, StatusChip, Swatch } from '@gitedit/ui';
 import type { ConflictedPageView, Resolution } from '../../services/types';
 import { LiteBlocks } from './lite';
+import { UndoRedo } from './UndoRedo';
 import {
   conflictContext,
   editDraft,
@@ -52,7 +53,7 @@ export interface ConflictViewProps {
 }
 
 /**
- * The main column of the Merge screen (Merge.md §2.2): header (title, path, chip, Rendered | Source, "Conflict n of
+ * The main column of the Merge screen: header (title, path, chip, Rendered | Source, "Conflict n of
  * m", previous/next), the Mine and Theirs panes with the active conflict (ticks, word marks, picked/faded looks),
  * and the Result (status, Undo/Redo, placeholder / done / inline editor, renumbered following steps). Also the main
  * part of the Two versions window (`page/DiskConflictDialog.tsx`, D-37), in its own words.
@@ -70,7 +71,7 @@ export function ConflictView(props: ConflictViewProps) {
   const mineRef = useRef<HTMLDivElement>(null);
   const theirsRef = useRef<HTMLDivElement>(null);
   const resultRef = useRef<HTMLDivElement>(null);
-  // Bring the active conflict into view in all three areas (Merge.md note: "scroll in sync around the conflict").
+  // Bring the active conflict into view in all three areas, so they scroll in sync around the conflict.
   const activeSelector = `[data-active-conflict="${CSS.escape(`${region.id}:${view}`)}"]`;
   useEffect(() => {
     for (const ref of [mineRef, theirsRef, resultRef]) ref.current?.querySelector(activeSelector)?.scrollIntoView?.({ block: 'nearest' });
@@ -172,27 +173,7 @@ export function ConflictView(props: ConflictViewProps) {
             </span>
             <span className="ge-grow" />
             <span>{words.elsewhere}</span>
-            <span className="ge-mg-divider" aria-hidden="true" />
-            <IconButton
-              size={28}
-              appearance="bordered"
-              icon="undo"
-              iconSize={14}
-              label="Undo"
-              hint={`Press to undo your last choice or edit (${formatShortcut(props.os, ['Mod', 'Z'])})`}
-              isDisabled={!props.canUndo}
-              onPress={props.onUndo}
-            />
-            <IconButton
-              size={28}
-              appearance="bordered"
-              icon="redo"
-              iconSize={14}
-              label="Redo"
-              hint={`Press to redo what you undid (${formatShortcut(props.os, ['Mod', 'Shift', 'Z'])})`}
-              isDisabled={!props.canRedo}
-              onPress={props.onRedo}
-            />
+            <UndoRedo os={props.os} canUndo={props.canUndo} canRedo={props.canRedo} onUndo={props.onUndo} onRedo={props.onRedo} />
           </div>
           <div className="ge-mg-result__body" ref={resultRef}>
             {ctx ? (
@@ -551,7 +532,7 @@ function DoneRow({
   );
 }
 
-/** InlineMarkdownEditor (Merge.md §2.2): toolbar with Cancel / Done, 100 px mono textarea. Esc cancels, Ctrl Enter is Done. */
+/** InlineMarkdownEditor: toolbar with Cancel / Done, 100 px mono textarea. Esc cancels, Ctrl Enter is Done. */
 function InlineEditor({
   name,
   draft,

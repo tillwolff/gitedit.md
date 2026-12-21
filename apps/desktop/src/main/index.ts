@@ -1,5 +1,5 @@
 /**
- * Electron main process (IMPLEMENTATION 2.3, 3.1, 3.11). Owner: desktop.
+ * Electron main process. Owner: desktop.
  *
  * - Askpass client mode first (packaged builds: git's askpass launcher re-enters this binary; see askpass-client.ts).
  * - Single-instance lock; one window per repository (a second launch with a folder focuses or opens a window).
@@ -28,7 +28,6 @@ import {
   ipcMain,
   MessageChannelMain,
   nativeTheme,
-  net,
   powerMonitor,
   safeStorage,
   session,
@@ -156,10 +155,8 @@ if (mcpRelay) {
     if (BrowserWindow.getAllWindows().length === 0) windows.create();
   });
   // Quitting (Cmd/Ctrl+Q, app.quit()): the windows write their pending edits first (NFR-05, D-36), because the host
-  // that writes them stops next. Before D-28, a quit stopped the host first and the windows' close guard then flushed
-  // into a dead host, losing what was typed in the last moment. When some edits could not be written and the user
-  // keeps the window open (`close-guard.ts`), the app keeps running; another quit while the user is asked waits for
-  // the answer instead of stopping the host.
+  // that writes them stops next. When some edits could not be written and the user keeps the window open
+  // (`close-guard.ts`), the app keeps running; another quit while the user is asked waits for the answer.
   // Let the host finish the file writes that reached it (a page's last edits on a slow disk: it reports them, and waits
   // for them itself for up to 30 s), then stop its git children (long-lived cat-file, running commands) before it goes;
   // kill it 2 s after its writes ended. The windows are hidden while it does (`stopHostForQuit` in `close-guard.ts`).
@@ -170,7 +167,7 @@ if (mcpRelay) {
     }
     const child = host;
     if (hostStopped) return;
-    // From here on no host starts again (B3 restarts only a host that ended while the app runs).
+    // From here on no host starts again (a host is restarted only when it ended while the app runs).
     hostStopped = true;
     if (!child) return;
     event.preventDefault();
@@ -203,17 +200,17 @@ let hostLink: Rpc<HostMainApi> | null = null;
 /** Set when quitting stops the host: no host starts after that, and its end is no crash. */
 let hostStopped = false;
 /**
- * Resolves once the host started last has the grants main handed the one before (B3: after a crash); renderer ports
+ * Resolves once the host started last has the grants main handed the one before (after a crash); renderer ports
  * wait for it, so no window reaches a restarted host before its folders are granted there.
  */
 let hostPrepared: Promise<void> = Promise.resolve();
-/** Files the user picked (`MainApi.pickFiles`), granted again in a restarted host (B3). */
+/** Files the user picked (`MainApi.pickFiles`), granted again in a restarted host. */
 const pickedFiles = new Set<string>();
 const hostRestarts = createRestartBudget();
 /** Hosts started so far: the first one has nothing to be granted again. */
 let hostStarts = 0;
 /**
- * B3: since when the windows may have writes waiting for a host (it ended unexpectedly, and is not back or was back only
+ * Since when the windows may have writes waiting for a host (it ended unexpectedly, and is not back or was back only
  * a moment ago): the close guard waits for their answer meanwhile instead of letting a silent window go. `null`: none.
  */
 let hostLostAt: number | null = null;
@@ -275,7 +272,7 @@ function startHost(): UtilityProcess {
     },
   };
   hostLink = createRpc<HostMainApi, MainForHostApi>(fromElectronPort(port2), forHost, { name: 'main->host' });
-  // FR-AI-29: the (re)started host gets the stored API keys; FR-REPO-03: and the GitHub sign-in; B3: and the folders
+  // FR-AI-29: the (re)started host gets the stored API keys; FR-REPO-03: and the GitHub sign-in; and the folders
   // and files main granted the host before (after `host` is set: the grants go through `ensureHostLink`).
   const regrant = ++hostStarts > 1;
   let prepared: () => void = () => {};
@@ -305,7 +302,7 @@ function startHost(): UtilityProcess {
 }
 
 /**
- * B3 (NFR-05): the host ended while the app runs (a crash). Main starts a new one and tells every window, which then
+ * The host ended while the app runs (a crash, NFR-05). Main starts a new one and tells every window, which then
  * reconnects to it (`host-restart.ts`). A host that keeps crashing is left stopped: the windows then offer Reload.
  */
 function restartHost(): void {
@@ -328,7 +325,7 @@ const aiKey = createAiKeyStore({
 });
 
 /**
- * The GitHub sign-in (FR-REPO-03): in the browser through the GitEdit.md GitHub App (device flow, F3) or with a personal
+ * The GitHub sign-in (FR-REPO-03): in the browser through the GitEdit.md GitHub App (device flow) or with a personal
  * access token, encrypted with the OS keychain; only the host gets the token.
  */
 const githubTestOrigin = testGitHubOrigin(process.env, app.isPackaged);
@@ -389,7 +386,7 @@ const closeGuard = createCloseGuard<BrowserWindow>({
   },
   confirmClose: async (win) => (await dialog.showMessageBox(win, { ...UNSAVED_CHANGES_BOX, buttons: [...UNSAVED_CHANGES_BOX.buttons] })).response === 1,
   // The host knows the window by its webContents id (the `windowId` it gets with each port).
-  // B3: after a host crash a window's writes wait in the window for the new host, where main does not see them: wait for
+  // After a host crash a window's writes wait in the window for the new host, where main does not see them: wait for
   // its answer while the host is gone and a moment after it came back (`HOST_LOSS_WAIT_MS`).
   writing: (win) =>
     !win.isDestroyed() &&
@@ -398,7 +395,7 @@ const closeGuard = createCloseGuard<BrowserWindow>({
   showSaving: async (win, signal) =>
     (await dialog.showMessageBox(win, { ...SAVING_CHANGES_BOX, buttons: [...SAVING_CHANGES_BOX.buttons], signal })).response === 1,
 });
-/** "Images from other websites: Click to load" at the network level (B7): every window tells it the setting and what the user loaded. */
+/** "Images from other websites: Click to load" at the network level: every window tells it the setting and what the user loaded. */
 const remoteImages = createRemoteImageBackstop();
 const recent = createRecentRepositoryStore(join(app.getPath('userData'), 'recent-repositories.json'));
 /** Repository folders main trusts; the host opens, inits and clones only what main granted (NFR-07). */
@@ -664,7 +661,6 @@ function onRequestPort(event: IpcMainEvent, purpose: unknown, nonce: unknown): v
   if (purpose === 'main') {
     const api = createMainApi(win, {
       windows,
-      dev,
       recent,
       folders,
       documentEdited: (w, edited) => closeGuard.answer(w, edited),
@@ -697,7 +693,7 @@ function onRequestPort(event: IpcMainEvent, purpose: unknown, nonce: unknown): v
     if (hostStopped) return;
     const message: HostPortMessage = { type: 'gitedit:connect', purpose: purpose as PortPurpose, windowId: event.sender.id };
     ensureHost().postMessage(message, [port1]);
-    // A restarted host first gets the grants of the one before (B3).
+    // A restarted host first gets the grants of the one before.
     const sender = event.sender;
     void hostPrepared.then(() => {
       if (!sender.isDestroyed()) sendPort(sender, purpose, nonce, port2);
@@ -752,7 +748,7 @@ async function onReady(): Promise<void> {
       callback({ responseHeaders: { ...details.responseHeaders, 'Content-Security-Policy': [csp] } });
     });
   }
-  // F3: timers stand still while the computer sleeps, so a GitHub token that came due meanwhile is refreshed on wake.
+  // Timers stand still while the computer sleeps, so a GitHub token that came due meanwhile is refreshed on wake.
   powerMonitor.on('resume', () => github.wake());
   nativeTheme.on('updated', () => {
     for (const list of mainRpcs.values()) for (const rpc of list) rpc.emit('theme-changed', { dark: nativeTheme.shouldUseDarkColors });

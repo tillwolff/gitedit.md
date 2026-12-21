@@ -44,7 +44,7 @@ async function deployPage(setup?: (s: ReturnType<typeof createMockServices>) => 
 
 const lineTexts = (rows: readonly { kind: string; text?: string; count?: number }[]) => rows.map((r) => (r.kind === 'fold' ? `[fold ${r.count}]` : r.text));
 
-describe('merge model (Merge.md §4 derived values)', () => {
+describe('merge model (derived values)', () => {
   it('splits the result into clean text and regions with origins', async () => {
     const page = await deployPage();
     const pieces = resultPieces(page);
@@ -142,7 +142,7 @@ describe('merge model (Merge.md §4 derived values)', () => {
     expect(editDraft({ ...region, resolution: { kind: 'edited', text: 'Mine.' } }, [])).toBe('Mine.');
   });
 
-  it('copy: summaries, status, chip, finish hint, cancel bullets (Merge.md §6)', () => {
+  it('copy: summaries, status, chip, finish hint, cancel bullets', () => {
     expect(summaryOf({ kind: 'mine' }, 'main')).toBe('kept yours');
     expect(summaryOf({ kind: 'theirs' }, 'main')).toBe('kept the version from main');
     expect(summaryOf({ kind: 'both', order: 'mine-first' }, 'main')).toBe('kept both, yours first');

@@ -11,7 +11,7 @@ import type { Effort } from './messages';
  * - `openai`: an OpenAI-compatible endpoint (OpenAI itself, Ollama, LM Studio, vLLM), API key optional.
  * - `copilot`: GitHub Copilot with the user's GitHub account and Copilot plan (GitHub Copilot SDK).
  * - `codex`: OpenAI Codex with the user's ChatGPT account and plan (Codex runtime).
- * - `claude`: Claude with the user's Claude plan, through the Claude Code the user installed and signed in to (F45, D-58).
+ * - `claude`: Claude with the user's Claude plan, through the Claude Code the user installed and signed in to (D-58).
  */
 export type ProviderKind = 'anthropic' | 'openai' | 'copilot' | 'codex' | 'claude';
 
@@ -49,7 +49,7 @@ export function githubTokenProblem(token: string): string | null {
   return null;
 }
 
-/** Where Anthropic says how to install Claude Code (F45, D-58: the Claude plan provider uses the user's own install). */
+/** Where Anthropic says how to install Claude Code (D-58: the Claude plan provider uses the user's own install). */
 export const CLAUDE_CODE_SETUP_PAGE = 'https://code.claude.com/docs/en/setup';
 /** The Claude plan provider's account messages (D-58), shared by the desktop host and the mock services. */
 export const CLAUDE_CODE_NOT_INSTALLED =

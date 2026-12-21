@@ -1,15 +1,4 @@
-import {
-  basename,
-  comparePathKey,
-  dirname,
-  Emitter,
-  GitEditError,
-  ValueStore,
-  isAtomicTempName,
-  isGitEditError,
-  type RelPath,
-  type RepoId,
-} from '@gitedit/platform';
+import { basename, comparePathKey, dirname, Emitter, ValueStore, isAtomicTempName, isGitEditError, type RelPath, type RepoId } from '@gitedit/platform';
 import {
   INDEX_REV,
   WORKTREE_REV,
@@ -22,7 +11,7 @@ import {
   type StatusEntry,
 } from '@gitedit/git';
 import { isDiagramPath } from '@gitedit/drawio';
-import { tryDecode } from '@gitedit/text';
+import { tryDecode, shortOid } from '@gitedit/text';
 import { isMarkdownPath, type TreeSnapshot } from '@gitedit/workspace';
 import type { ChangeEntry, ChangeGroup, ChangesView, GitStateView, PageService, WorkInProgressView } from '../types';
 import type { RealContext } from './context';
@@ -156,7 +145,7 @@ export function createGitCore(ctx: RealContext, pages: PagesModule, pageService:
     const view: GitStateView = {
       branch: s.head.branch,
       headSha: s.head.oid,
-      headShortSha: s.head.oid ? s.head.oid.slice(0, 7) : null,
+      headShortSha: s.head.oid ? shortOid(s.head.oid) : null,
       upstream: s.upstream
         ? {
             name: s.upstream.name,
@@ -419,7 +408,7 @@ export function createGitCore(ctx: RealContext, pages: PagesModule, pageService:
     for (const w of want) {
       let title = titleByOid.get(w.key);
       const bytes = title === undefined ? blobs.get(w.oid) : undefined;
-      if (bytes) title = await markdownTitle(tryDecode(bytes)?.text ?? '', w.path);
+      if (bytes) title = await markdownTitle(tryDecode(bytes)?.text ?? '', w.path, ctx.pages);
       if (title === undefined) continue;
       next.set(w.key, title);
       out.set(w.path, title);
@@ -809,7 +798,7 @@ export function countLines(bytes: Uint8Array): number | null {
 }
 
 /** The default branch ("Compare with main"): main/master/trunk if it exists, else the first protected one. */
-export function pickDefaultBranch(list: readonly BranchInfo[], protectedBranches: readonly string[], current: string | null): string {
+function pickDefaultBranch(list: readonly BranchInfo[], protectedBranches: readonly string[], current: string | null): string {
   const names = new Set<string>();
   for (const b of list) names.add(b.kind === 'remote' && b.remote ? b.name.slice(b.remote.length + 1) : b.name);
   for (const n of ['main', 'master', 'trunk']) if (names.has(n)) return n;
@@ -826,7 +815,7 @@ const INDEX_LETTER: Partial<Record<StatusEntry['index'], 'M' | 'A' | 'D' | 'R'>>
   copied: 'R',
 };
 
-export interface ChangesInput {
+interface ChangesInput {
   readonly entries: readonly StatusEntry[];
   readonly counts: Counts;
   readonly untrackedLines: ReadonlyMap<string, { readonly lines: number | null }>;
@@ -837,14 +826,14 @@ export interface ChangesInput {
 }
 
 /**
- * The Changes groups (Changes.md §5/§8): staged = HEAD vs index, unstaged = index vs working tree (untracked files
+ * The Changes groups: staged = HEAD vs index, unstaged = index vs working tree (untracked files
  * count as `A`), conflicted = unmerged paths (editors write every edit, D-36, so open pages are here too). A file with staged and
  * unstaged changes appears in both groups. Assets carry their page (`pagePath`) and show their folder as the path.
  * Pages are titled from the tree; deleted pages by the title they had. Submodules are linked-repository rows
  * (`linkedRepository`: new commits, local edits) without line counts, and so is a folder that is a repository of its
  * own (`nested`).
  */
-export function buildChangesView(input: ChangesInput): ChangesView {
+function buildChangesView(input: ChangesInput): ChangesView {
   const { tree, docsRoot } = input;
   const entry = (
     path: RelPath,
@@ -925,10 +914,4 @@ export function buildChangesView(input: ChangesInput): ChangesView {
     groups,
     summary: { changeCount: changed.size, pageCount: pages.size },
   };
-}
-
-export function requireBranch(state: GitStateView | null): string {
-  const b = state?.branch;
-  if (!b) throw new GitEditError('INVALID_REF', 'You are not on a branch right now (detached HEAD). Switch to a branch first.');
-  return b;
 }

@@ -1,5 +1,5 @@
 /**
- * The lines of `.gitattributes` in the web engine (`attributes.ts`; the review of the round 3 fixes, P6): read as git's
+ * The lines of `.gitattributes` in the web engine (`attributes.ts`): read as git's
  * `attr.c` reads them, compared with `git check-attr`. The direction that matters is a line that gives a file a filter
  * in git and none here: the local folder mode would stage the file as it lies in the folder.
  */
@@ -49,7 +49,7 @@ const asHere = (answers: Map<string, Answer>) =>
 
 const BOM = '\ufeff';
 
-describe('the lines of .gitattributes as git reads them (P6)', () => {
+describe('the lines of .gitattributes as git reads them', () => {
   // [what the case shows, the files, the paths asked about, the filter git 2.43 gives the first path]
   const cases: readonly (readonly [string, Files, readonly string[], string])[] = [
     [
@@ -147,7 +147,7 @@ describe('the lines of .gitattributes as git reads them (P6)', () => {
     expect(here.get(paths[0]!)!.filter).toBe(first);
   });
 
-  it('gives the files of the review their filter', async () => {
+  it('gives quoted file names their filter, and keeps it over a line git drops', async () => {
     const text = '"secret plans.txt" filter=git-crypt\n"assets/big file.psd" filter=lfs\n*.key filter=git-crypt\n*.key -filter bad$name\n';
     const read = createAttributeReader(async (p) => (p === '.gitattributes' ? text : null));
     expect(needsFilter(await read('secret plans.txt'))).toBe('filter');

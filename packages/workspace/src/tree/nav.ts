@@ -1,5 +1,7 @@
 import type { RelPath } from '@gitedit/platform';
+import { trimTrailing } from '@gitedit/text';
 import type { TreeNode, TreeNodeId, TreeSnapshot } from '../tree';
+import { isMarkdownFile, pageStem } from '../core/paths';
 
 /**
  * Navigation helpers over a snapshot (FR-TREE-02 routing, FR-TREE-13 reveal and expand state, breadcrumbs).
@@ -7,7 +9,7 @@ import type { TreeNode, TreeNodeId, TreeSnapshot } from '../tree';
 
 /** Id of the folder node for a folder path (`docs/guides` → `docs/guides/`, the docs root → `/`). */
 export function nodeIdForFolder(tree: TreeSnapshot, folder: RelPath): TreeNodeId | null {
-  const f = folder.replace(/\/+$/, '');
+  const f = trimTrailing(folder, '/');
   if (f === tree.docsRoot) return tree.rootId;
   const id = `${f}/`;
   return tree.nodes.has(id) ? id : null;
@@ -73,7 +75,7 @@ export function migrateCollapsed(collapsed: Readonly<Record<TreeNodeId, boolean>
       out[id] = true;
       continue;
     }
-    const asFolder = /\.(md|markdown)$/i.test(id) ? `${id.replace(/\.(md|markdown)$/i, '')}/` : null;
+    const asFolder = isMarkdownFile(id) ? `${pageStem(id)}/` : null;
     if (asFolder && next.nodes.has(asFolder)) out[asFolder] = true;
   }
   return out;

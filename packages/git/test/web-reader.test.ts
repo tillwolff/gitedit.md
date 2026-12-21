@@ -1,5 +1,5 @@
 /**
- * The web engine's reads (`createWebRepoReader`, D-12, the web plan's phase 2) against the desktop CLI engine on the
+ * The web engine's reads (`createWebRepoReader`, D-12) against the desktop CLI engine on the
  * same repository: the Merge board fixture (branches, a rename in the history, remote branches), cloned with
  * isomorphic-git so both engines read the same `.git`, and a sparse partial clone whose missing blobs are fetched on
  * first read.
@@ -116,7 +116,7 @@ describe('createWebRepoReader against the CLI engine', () => {
     expect(await web.config('remote.origin.url')).toBe(await cli.config('remote.origin.url'));
   });
 
-  it('lists them with remote.pushDefault set, which git keeps in a [remote] section without a name (P7 of the review of the follow-up commits)', async () => {
+  it('lists them with remote.pushDefault set, which git keeps in a [remote] section without a name', async () => {
     // Regression: that section was taken for a remote without a name, and the branch list failed on its branches.
     const { web, cli, dir } = await both();
     git(dir, ['config', 'remote.pushDefault', 'origin']);

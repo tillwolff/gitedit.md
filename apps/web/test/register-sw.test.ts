@@ -32,7 +32,7 @@ function setup(o: { waiting?: FakeWorker | null; installing?: FakeWorker | null;
   return { reg, container, listener, diag };
 }
 
-describe('watchForUpdates ("Reload to update", F58)', () => {
+describe('watchForUpdates ("Reload to update")', () => {
   it('a new worker waiting next to the one in control is an update', () => {
     const running = worker('activated');
     const next = worker('installed');

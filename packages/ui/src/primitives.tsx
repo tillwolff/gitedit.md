@@ -31,7 +31,7 @@ export type ButtonSize = 'sm' | 'md' | 'lg' | 'xl' | ButtonHeight;
 const NAMED_HEIGHT: Record<'sm' | 'md' | 'lg' | 'xl', ButtonHeight> = { sm: 24, md: 32, lg: 40, xl: 48 };
 const ICON_BY_HEIGHT: Record<ButtonHeight, number> = { 24: 13, 26: 14, 28: 14, 30: 14, 32: 15, 36: 15, 40: 15, 42: 16, 48: 18 };
 
-export function buttonHeight(size: ButtonSize): ButtonHeight {
+function buttonHeight(size: ButtonSize): ButtonHeight {
   return typeof size === 'number' ? size : NAMED_HEIGHT[size];
 }
 

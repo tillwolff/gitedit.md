@@ -5,7 +5,7 @@ import type { WatchPipeline, WatchPipelineOptions, WorkspaceChange } from '../wa
 import { ECHO_DELETED } from './constants';
 
 /**
- * Watch pipeline implementation (IMPLEMENTATION 3.8): NFC → coalesce per path → debounce (trailing, max wait) →
+ * Watch pipeline implementation: NFC → coalesce per path → debounce (trailing, max wait) →
  * storm/overflow/HEAD → rescan, else echo suppression and classification (content / structure / git).
  */
 export function createWatchPipelineImpl(ports: { watcher: Watcher; fs?: FileSystem }, options: WatchPipelineOptions): WatchPipeline {
@@ -99,7 +99,7 @@ export function createWatchPipelineImpl(ports: { watcher: Watcher; fs?: FileSyst
       ]);
     }
 
-    // Echo suppression: our own writes registered {path, hash, expiresAt} are dropped (IMPLEMENTATION 3.8).
+    // Echo suppression: our own writes registered {path, hash, expiresAt} are dropped.
     const content: RelPath[] = [];
     const added: RelPath[] = [];
     const removed: RelPath[] = [];

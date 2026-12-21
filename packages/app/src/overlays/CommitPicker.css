@@ -1,4 +1,4 @@
-/* Commit picker (CommitPicker.md §2). Prefix `ge-cp`. */
+/* Commit picker. Prefix `ge-cp`. */
 
 .ge-cp {
   display: flex;
@@ -53,6 +53,7 @@
   flex-shrink: 0;
   box-sizing: border-box;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   padding: 4px 8px 8px;
   border-right: 1px solid var(--ge-border-subtle);
   background: var(--ge-surface-panel);
@@ -62,6 +63,7 @@
   min-width: 0;
   box-sizing: border-box;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   padding: 4px 8px 8px;
 }
 .ge-cp__group {

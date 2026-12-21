@@ -10,7 +10,7 @@ import { createEditor, type EditorEvent, type EditorHost, type EditorMode, type 
 /**
  * Editor dev harness (Playwright: e2e/editor.spec.ts, e2e/problems.spec.ts). `?page=big` loads a generated
  * ~1,000-line page (NFR-03 benchmark), `?mode=source` starts in Source mode, `?problems=demo` shows Checks problems
- * (the Problems board's examples on the deploy page, 500 problems on the big page), `?agent=1` (the app's Agent button on
+ * (example problems on the deploy page, 500 problems on the big page), `?agent=1` (the app's Agent button on
  * the selection toolbar). `window.gitEditHarness` exposes
  * the controller, the document, the demo problems and the problem events.
  */
@@ -105,7 +105,7 @@ function bigPage(): string {
   return parts.join('\n');
 }
 
-/** The deploy page with the Problems board's mistakes in it. */
+/** The deploy page with the example problems' mistakes in it. */
 function demoPage(): string {
   return DEPLOY.replace('the same pipeline.', 'the same pipline.')
     .replace('Watch the **deploy-staging** job in CI.', 'Watch the **deploy-staging** job in Github CI.')
@@ -126,7 +126,7 @@ const IGNORE = [
   { id: 'ignore-rule-page', label: 'Ignore rule on this page' },
 ];
 
-/** The Problems board's examples on the demo page. */
+/** The example problems on the demo page. */
 function demoProblems(text: string): EditorProblem[] {
   const link = find(text, '../runbooks/incident-response.md');
   const spell = find(text, 'pipline');

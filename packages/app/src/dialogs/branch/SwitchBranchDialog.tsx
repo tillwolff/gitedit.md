@@ -11,7 +11,7 @@ import { PutBackButton } from './PutBackButton';
 /**
  * Switch prompt (FR-GIT-04: uncommitted edits are stashed or carried over with a clear prompt; since D-36 every edit is
  * on disk, so there is nothing unsaved to ask about) for switches that do not start in the Branch picker (which has
- * the same choice inline): the legend and the two radios of BranchPicker.md, then `Open {branch}`.
+ * the same choice inline): the legend and the two radios of the Branch picker, then `Open {branch}`.
  *
  * `carryFailed` (git refused to carry them, `DIRTY_WORKTREE`): explains why and leaves only stashing. The same state is
  * reached when the carry attempt from this dialog fails.

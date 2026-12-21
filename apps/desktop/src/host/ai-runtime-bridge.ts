@@ -13,6 +13,7 @@ import {
   type Usage,
 } from '@gitedit/ai';
 import type { RuntimeAdapter, RuntimeEvent, RuntimeSession, RuntimeSessionConfig } from './ai-runtime-types';
+import { cancelled } from './ai-runtime-update';
 
 /**
  * The bridge between GitEdit's agent loop and an account provider's runtime (D-42 "Our loop stays in charge: the
@@ -66,7 +67,7 @@ export interface RuntimeBridge {
 }
 
 /** Options of {@link createRuntimeBridge}. */
-export interface RuntimeBridgeOptions {
+interface RuntimeBridgeOptions {
   /** How long a session nobody uses lives (default 30 minutes, D-42). */
   readonly idleMs?: number;
   /** How long "Test connection" waits for the model (default one minute). */
@@ -477,10 +478,6 @@ export function createRuntimeBridge(adapter: RuntimeAdapter, o: RuntimeBridgeOpt
 
 // ---------------------------------------------------------------------------------------------------- helpers
 
-function cancelled(): GitEditError {
-  return new GitEditError('CANCELLED', 'Stopped.');
-}
-
 /** The session's runtime ended since its last turn ({@link RuntimeSession.send}'s `details.runtimeStopped`). */
 function runtimeStopped(err: unknown): boolean {
   return isGitEditError(err) && err.details?.['runtimeStopped'] === true;
@@ -510,7 +507,8 @@ function keysOf(request: ModelRequest, entry: Entry | undefined): string[] {
   return request.messages.map((m, i) => kept[i] ?? keyOf(m));
 }
 
-function isRecord(v: unknown): v is Record<string, unknown> {
+/** A plain object (not `null`, not an array). */
+export function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 

@@ -1,5 +1,5 @@
 /**
- * The network-level backstop for "Images from other websites: Click to load" (B7, Q-28, FR-ASSET-01, NFR-08).
+ * The network-level backstop for "Images from other websites: Click to load" (Q-28, FR-ASSET-01, NFR-08).
  *
  * The renderer holds remote images back itself (`@gitedit/render/dom` and the editor's image node view never give an
  * image its URL before the user pressed its placeholder). This is the second line: main's request filter

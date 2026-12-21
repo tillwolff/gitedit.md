@@ -277,7 +277,7 @@ describe('Settings on the web', () => {
     expect(open).toHaveBeenCalledWith(DESKTOP_DOWNLOAD_URL);
   });
 
-  it('Spelling: downloads the other languages as the desktop app does (F57)', async () => {
+  it('Spelling: downloads the other languages as the desktop app does', async () => {
     mount(<SettingsScreen section="spelling" dialog="add-language" />);
     expect(
       await screen.findByText('A dictionary is downloaded once per language, then spelling works offline.', { selector: '.ge-settings-row__note' }),

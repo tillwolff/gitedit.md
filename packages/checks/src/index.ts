@@ -22,14 +22,12 @@ export {
   PROJECT_DICTIONARY_STARTER,
   addRuleOverride,
   addToWordList,
-  blocksCommit,
   checksFileTooLarge,
   compareWords,
   disableRule,
   effectiveSeverity,
   escapeGlob,
   isIgnoredPage,
-  isRuleKey,
   normalizeLangTag,
   parseChecksConfig,
   parseWordList,
@@ -44,17 +42,7 @@ export {
   type RuleSetting,
   type TerminologyEntry,
 } from './config';
-export {
-  DEFAULT_FRONT_MATTER_KEYS,
-  alignValue,
-  extractProse,
-  isVerbatim,
-  runSourceRange,
-  type ExtractOptions,
-  type ProseBlock,
-  type ProseBlockKind,
-  type ProseRun,
-} from './prose';
+export { alignValue, extractProse, isVerbatim, runSourceRange, type ExtractOptions, type ProseBlock, type ProseBlockKind, type ProseRun } from './prose';
 export { findIgnoreRegions, regionCovers, type IgnoreRegion } from './ignore';
 export {
   checkPage,
@@ -68,16 +56,15 @@ export {
   type SpellingDictionary,
   type SpellingEngine,
 } from './run';
-export { QUOTE_CONTEXT, REANCHOR_WINDOW, quoteAt, quoteHolds, reanchor } from './anchor';
+export { QUOTE_CONTEXT, quoteAt, quoteHolds, reanchor } from './anchor';
 export { planAutofix, planFix } from './autofix';
-export { alternatePageLanguages, isCheckableWord, resolvePageLanguages, MAX_SUGGESTED_WORDS } from './rules/spelling';
+export { alternatePageLanguages, resolvePageLanguages } from './rules/spelling';
 export { createSpellingEngine, type EngineDictionary, type EngineSuggestOptions, type ManagedSpellingEngine, type SpellingEngineOptions } from './engine';
 export { maskSecret, scanConflicts, type Conflict, type ScanOptions } from './rules/safety';
-export { externalKey } from './rules/links';
+export { externalKey, extraAnchors } from './rules/links';
 export {
   GRAMMAR_PLACEHOLDER,
   GRAMMAR_RULE_IDS,
-  MAX_GRAMMAR_TEXT,
   grammarDialect,
   grammarKey,
   grammarResults,

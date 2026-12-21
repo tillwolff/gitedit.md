@@ -20,6 +20,8 @@ import type { AppliedSummary, ChecksWorkerApi, ChecksWorkerEvents, MarkdownWorke
 import { toAppErrorView } from '../errors';
 import type { AppErrorView, AppNotification, Invalidation, TaskView, UserSettings } from '../types';
 import type { RealServicesDeps } from './deps';
+import { guardMarkdownWorker } from './guardedMarkdown';
+import { localPageParser, type PageParser } from '../../workers/parseGuard';
 import { DEFAULT_AI_SETTINGS } from '../aiDefaults';
 import { ChangeMarks } from '../changeMarks';
 import { AssetVersionStore } from '../assetVersions';
@@ -49,6 +51,11 @@ export interface RealContext {
   readonly appData: AppDataStore;
   readonly workspaceWorker: RemoteApi<WorkspaceWorkerApi>;
   readonly markdownWorker: RemoteApi<MarkdownWorkerApi>;
+  /**
+   * The main thread's parse guard (#186): a page is checked here before this thread parses it (the editor) or
+   * hands it to the markdown worker (`markdownWorker` checks every page it is asked to parse).
+   */
+  readonly pages: PageParser;
   /** The checks worker (D-33): runs, suggestions, `checkText`; wait for {@link RealContext.ready} first. */
   readonly checksWorker: RemoteApi<ChecksWorkerApi>;
   /** Subscribes to a checks worker event (`checks-progress`). */
@@ -61,8 +68,8 @@ export interface RealContext {
   readonly config: ValueStore<ResolvedConfig | null>;
   readonly tree: ValueStore<TreeSnapshot | null>;
   /**
-   * Announces a workspace worker call whose reply carries a new tree snapshot (`open`, `reload`; IMPLEMENTATION 4
-   * "Open a repository") and returns what takes that snapshot into {@link RealContext.tree} (`null`: the call failed).
+   * Announces a workspace worker call whose reply carries a new tree snapshot (`open`, `reload`)
+   * and returns what takes that snapshot into {@link RealContext.tree} (`null`: the call failed).
    * The worker posts a call's reply once the call settled but an event at once, so tree patches the worker sent after
    * the snapshot can arrive before it, and patches of the workspace it replaces can arrive after the call was made.
    * Until the snapshot is taken no patch is applied; when one announced a newer version than the snapshot, the tree is
@@ -150,7 +157,8 @@ export const DEFAULT_SETTINGS: UserSettings = Object.freeze({
   pageMode: 'read',
   sourceSplit: true,
   diff: { view: 'rendered', layout: 'inline', ignoreWhitespace: false, compareFileView: 'list', changesFileView: 'list', changesLabels: 'title' },
-  contentWidth: 'normal',
+  contentWidth: 680,
+  contentWidthCustom: 880,
   treeWidth: 280,
   chatWidth: 380,
   fontScale: 100,
@@ -178,6 +186,7 @@ export const OWN_OPERATION_MAX_MS = 10_000;
 
 export function createRealContext(deps: RealServicesDeps): RealContext {
   const appData = deps.appData ?? createHostAppData(deps.host);
+  const pages = deps.pages ?? localPageParser();
   const onError = deps.onError ?? ((err: unknown) => console.error('[gitedit] services', err));
   const notifications = new Emitter<AppNotification>();
   const invalidations = new Emitter<Invalidation>();
@@ -401,7 +410,8 @@ export function createRealContext(deps: RealServicesDeps): RealContext {
     host: deps.host,
     appData,
     workspaceWorker: ws.remote,
-    markdownWorker: deps.workers.markdown.remote,
+    markdownWorker: guardMarkdownWorker(deps.workers.markdown.remote, pages),
+    pages,
     checksWorker: deps.workers.checks.remote,
     onChecksEvent: (event, listener) => deps.workers.checks.on(event, listener),
     onWorkspaceEvent: (event, listener) => ws.on(event, listener),
@@ -473,7 +483,7 @@ export function createRealContext(deps: RealServicesDeps): RealContext {
 }
 
 /** Home-abbreviated display path. Without a known home folder, the usual user-folder prefixes are abbreviated. */
-export function abbreviatePath(absPath: string, home: string | null): string {
+function abbreviatePath(absPath: string, home: string | null): string {
   const norm = (s: string) => trimTrailing(s.replace(/\\/g, '/'), '/');
   const p = norm(absPath);
   let h = home ? norm(home) : null;

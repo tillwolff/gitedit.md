@@ -11,11 +11,11 @@ import {
   type RelPath,
 } from '@gitedit/platform';
 import { DEFAULT_ENCODING, encode, gitBlobOid, tryDecode } from '@gitedit/text';
-import { parse as parseMarkdown, buildSourceMap } from '@gitedit/markdown';
+import type { SourceMap } from '@gitedit/markdown';
+import { localPageReader } from '../pageReader';
 import { REPO_CONFIG_PATH, type ResolvedConfig, type UserRepoOverrides } from '../config';
 import { loadResolvedConfig } from '../config/io';
-import * as editsModule from '../edits';
-import { planEdit, type AppliedEdit, type EditApplier, type EditRequest, type PlannerContext, type WorkspaceEdit } from '../edits';
+import { createEditApplier, planEdit, type AppliedEdit, type EditApplier, type EditRequest, type PlannerContext, type WorkspaceEdit } from '../edits';
 import { createLinkIndex, type LinkIndex } from '../links';
 import { buildTree, diffTrees, type PageMeta, type TreePatch, type TreeSnapshot } from '../tree';
 import { createDraftService } from '../drafts';
@@ -41,7 +41,7 @@ import { isMarkdownPath, isUnder } from './paths';
 const UNREADABLE_RETRY_MS = 250;
 
 /**
- * The workspace facade (D-18; IMPLEMENTATION 3.8 and 4 "Open a repository"). Ties config, the tree (cold/warm
+ * The workspace facade (D-18). Ties config, the tree (cold/warm
  * builds, patches), the watch pipeline (echo-suppressed), drafts, open-file reactions, page I/O through the codec,
  * folder indexes, quick-open data and the edit planner/applier together over the ports.
  */
@@ -62,6 +62,7 @@ export async function openWorkspaceImpl(ports: WorkspacePorts, options: OpenWork
   disposables.add(openFileReactions);
   const drafts = createDraftService(appData.drafts, repoId);
   const links = options.linkIndex ?? lazyLinkIndex();
+  const pageReader = options.pageReader ?? localPageReader();
 
   const profileOf = (c: ResolvedConfig) => ({ titleSource: c.repo.pages.titleSource, orderKey: c.repo.pages.orderKey });
   let cache = new PageMetaCache(appData, metaCacheKey(repoId), profileOf(configStore.get()));
@@ -417,7 +418,7 @@ export async function openWorkspaceImpl(ports: WorkspacePorts, options: OpenWork
   );
   await startPipeline();
 
-  // --- link index (background, best effort until @gitedit/markdown source maps exist) -----------------------
+  // --- link index (background) --------------------------------------------------------------------------------
   let linkIndexing = false;
   const indexLinks = async () => {
     if (linkIndexing) return;
@@ -432,20 +433,21 @@ export async function openWorkspaceImpl(ports: WorkspacePorts, options: OpenWork
           const text = tryDecode(bytes)?.text;
           if (text === undefined) continue;
           try {
-            links.update(path, buildSourceMap(parseMarkdown(text)));
+            links.update(path, (await pageReader.read(text, path)).map);
           } catch (err) {
-            if (isGitEditError(err, 'NOT_IMPLEMENTED')) throw err;
-            // A page the Markdown parser cannot read (it runs out of stack on thousands of nested quotes, R3-15) is
-            // in the index without links and headings, and the pages after it are indexed all the same (R3-14):
-            // one page ended the pass before, and whoever waits for the index waited for the pages after it.
-            links.update(path, buildSourceMap(parseMarkdown('')));
+            if (disposed) break;
+            // A page the Markdown parser cannot read within its limits (it runs out of stack on thousands of nested
+            // quotes, or takes longer than its time limit in the reader's worker, #186) is in the index without
+            // links and headings, and the pages after it are indexed all the same: one page ended the pass
+            // before, and whoever waits for the index waited for the pages after it.
+            links.update(path, EMPTY_SOURCE_MAP);
             onError(err);
           }
         }
         await new Promise((r) => setTimeout(r, 0));
       }
     } catch (err) {
-      if (!isGitEditError(err, 'NOT_IMPLEMENTED')) onError(err);
+      onError(err);
     } finally {
       linkIndexing = false;
     }
@@ -453,13 +455,10 @@ export async function openWorkspaceImpl(ports: WorkspacePorts, options: OpenWork
   void initial.then(() => indexLinks()).catch(() => {});
 
   // --- applier ----------------------------------------------------------------------------------------------
-  const applierDeps: EditApplierDeps = { repoId, fs, git, appData, echoes, links, tree: () => tree.get(), config: () => configStore.get() };
+  const applierDeps: EditApplierDeps = { repoId, fs, git, appData, echoes, links, tree: () => tree.get(), config: () => configStore.get(), pages: pageReader };
   let applier: EditApplier | null = null;
   const getApplier = (): EditApplier => {
-    if (applier) return applier;
-    const factory = options.createApplier ?? (editsModule as unknown as { createEditApplier?: (d: EditApplierDeps) => EditApplier }).createEditApplier;
-    if (!factory) throw new GitEditError('NOT_IMPLEMENTED', 'workspace.EditApplier is not implemented yet.');
-    applier = factory(applierDeps);
+    applier ??= (options.createApplier ?? createEditApplier)(applierDeps);
     return applier;
   };
   const applied = new Map<string, AppliedEdit>();
@@ -497,6 +496,7 @@ export async function openWorkspaceImpl(ports: WorkspacePorts, options: OpenWork
     caseSensitive: fs.caps.caseSensitive,
     now: new Date(),
     author: null,
+    pages: pageReader,
   });
 
   /** A write to a path the listing lacks: one full load lists it (a gitignored path stays unlisted, and is not loaded again). */
@@ -791,7 +791,7 @@ function mergeStatus(prev: RepoListing['status'], next: RepoListing['status'], p
   return [...prev.filter((s) => !set.has(s.path)), ...next];
 }
 
-/** `createLinkIndex()` on first use, so an unimplemented link index does not break opening the workspace. */
+/** `createLinkIndex()` on first use. */
 function lazyLinkIndex(): LinkIndex {
   let inner: LinkIndex | null = null;
   const get = (): LinkIndex => (inner ??= createLinkIndex());
@@ -811,3 +811,6 @@ function lazyLinkIndex(): LinkIndex {
     },
   };
 }
+
+/** The source map of a page the reader refused: no links, definitions, headings or footnotes. */
+const EMPTY_SOURCE_MAP: SourceMap = { links: [], definitions: [], headings: [], footnotes: [] };

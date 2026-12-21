@@ -24,7 +24,7 @@ const PNG = fixture('export-hello.png');
 const XML = text('export-hello.xml');
 const utf8 = (b: Uint8Array) => new TextDecoder().decode(b);
 
-describe('diagramFormatOf (REQUIREMENTS §8)', () => {
+describe('diagramFormatOf', () => {
   it('knows the three formats by compound extension, case-insensitively', () => {
     expect(diagramFormatOf('docs/a.drawio')).toBe('drawio');
     expect(diagramFormatOf('docs/a.drawio.svg')).toBe('drawio.svg');
@@ -148,7 +148,7 @@ describe('normalizeDiagramSave (DrawioNormalizer, FR-DIO-02)', () => {
     expect(out.endsWith('</mxfile>\n')).toBe(true);
   });
 
-  it('keeps a compressed file compressed: changed and new pages are compressed again (B5, Q-37)', async () => {
+  it('keeps a compressed file compressed: changed and new pages are compressed again (Q-37)', async () => {
     const model = (value: string) =>
       `<mxGraphModel dx="5" dy="6" grid="1"><root><mxCell id="0"/><mxCell id="1" parent="0"/><mxCell id="a" value="${value}" vertex="1" parent="1"><mxGeometry x="10" y="20" width="80" height="40" as="geometry"/></mxCell></root></mxGraphModel>`;
     const baselineXml = `<mxfile host="Electron" agent="x" version="24" compressed="true"><diagram id="p1" name="One">${await compressDiagram(model('A'))}</diagram><diagram id="p2" name="Two">${await compressDiagram(model('B'))}</diagram></mxfile>`;
@@ -183,7 +183,7 @@ describe('normalizeDiagramSave (DrawioNormalizer, FR-DIO-02)', () => {
     expect(out).not.toContain('compressed=');
   });
 
-  it('keeps the image page chosen for the file, which draw.io leaves out; choosing another one is a change (F22)', async () => {
+  it('keeps the image page chosen for the file, which draw.io leaves out; choosing another one is a change', async () => {
     const two = (a: string) =>
       `<mxfile host="x"><diagram id="p1" name="One"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0" value="${a}"/></root></mxGraphModel></diagram><diagram id="p2" name="Two"><mxGraphModel><root><mxCell id="0"/></root></mxGraphModel></diagram></mxfile>`;
     const enc = (x: string) => new TextEncoder().encode(x);

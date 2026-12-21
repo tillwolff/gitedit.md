@@ -36,7 +36,7 @@ export interface WebStatusOptions {
   readonly execBit?: boolean;
   /**
    * Look only at these files and folders (and the folders on their way): the caller knows that nothing else changed
-   * (the web host's journal of the paths it wrote, IMPLEMENTATION 3.7 "a dirty-path journal"). Default: everything.
+   * (the web host's journal of the paths it wrote). Default: everything.
    */
   readonly paths?: readonly string[];
 }
@@ -90,7 +90,7 @@ export async function webStatus(o: WebStatusOptions): Promise<StatusEntry[]> {
   const limit = o.paths ? (p: string) => o.paths!.some((q) => q === '' || p === q || p.startsWith(`${q}/`) || q.startsWith(`${p}/`)) : null;
   const nested: RelPath[] = [];
   const ignoredFolders: RelPath[] = [];
-  // Not isomorphic-git's `isIgnored`: a line of `.gitignore` could hold that one up for minutes (R3-13, `ignore.ts`).
+  // Not isomorphic-git's `isIgnored`: a line of `.gitignore` could hold that one up for minutes (`ignore.ts`).
   const isIgnored = await ignoreReaderOf({ fs, dir, gitdir });
   const trees = headRef ? [iso.TREE({ ref: 'HEAD' }), iso.WORKDIR({ refresh: false }), iso.STAGE()] : [iso.WORKDIR({ refresh: false }), iso.STAGE()];
   const rows = (await iso.walk({
@@ -133,7 +133,7 @@ export async function webStatus(o: WebStatusOptions): Promise<StatusEntry[]> {
       }
       if (wt === 'blob') {
         // git asks the ignore rules for every file that is not in the index, also for one of the last commit that
-        // was taken out of the index (`git rm --cached`): that one is a staged deletion and no new file (P7).
+        // was taken out of the index (`git rm --cached`): that one is a staged deletion and no new file.
         if (!row.stageOid && (await isIgnored(filepath, 'file'))) {
           if (!o.ignored && !row.headOid) return null;
           row.ignored = true;

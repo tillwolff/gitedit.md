@@ -1,5 +1,5 @@
 /**
- * Desktop renderer entry (IMPLEMENTATION 2.3). Renders the shared app with the real AppServices
+ * Desktop renderer entry. Renders the shared app with the real AppServices
  * (`@gitedit/app/services/real`) composed from:
  * - main (`MainApi`: dialogs, external links, window registry, theme, accounts) and the host (`HostApi`: inspection,
  *   init, clone, open/close, app data) over ports brokered by main;
@@ -9,7 +9,7 @@
  *
  * `?services=mock` keeps the mock AppServices (demos, design reviews).
  *
- * After a host crash main starts a new host and emits `host-restarted` (B3, NFR-05): the window then reconnects. Its host
+ * After a host crash main starts a new host and emits `host-restarted` (NFR-05): the window then reconnects. Its host
  * connection is one `SwitchableRpc` for good (`@gitedit/rpc`), so the services, listeners and PAL proxies built over it
  * keep working: `reconnectHost` gets a new port, the app opens its repositories on it, then the main thread and the
  * workers switch to new ports (their watchers watch again and rescan), the git state is read again and page writes that
@@ -23,6 +23,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App, requestOpenRepository, trustedWorkerUrl } from '@gitedit/app';
 import { composeRealServices, type RealServicesComposition } from '@gitedit/app/services/real';
+import { createPageParser, spawnParseWorker } from '@gitedit/app/workers/parse';
 import type { AppServices, WindowFrameService, WindowFrameState } from '@gitedit/app/services';
 import type {
   AppHostClient,
@@ -67,7 +68,7 @@ const bridge = getBridge();
 const mainP: Promise<MainClient> = bridge ? connectMain() : Promise.reject(new Error('window.gitedit bridge missing (preload not loaded)'));
 const hostP: Promise<HostClient> = bridge ? connectHost() : Promise.reject(new Error('window.gitedit bridge missing (preload not loaded)'));
 mainP.catch(() => {});
-/** The window's host connection across host restarts (B3): calls wait for the first port, and for a new one after a crash. */
+/** The window's host connection across host restarts: calls wait for the first port, and for a new one after a crash. */
 const host = createSwitchableRpc<HostApi, HostEvents>({ name: 'renderer->host' });
 hostP.then(
   (rpc) => host.attach(rpc),
@@ -179,17 +180,19 @@ function realServices(): RealServicesComposition {
     appData: createHostAppDataStore(host),
     workers: { workspace, markdown, checks },
     ready: workersReady,
+    // Pages are checked in a parse worker of this window before it parses them or the markdown worker does (#186).
+    pages: createPageParser({ spawn: spawnParseWorker }),
     // The bundled draw.io webapp, served by main on its own sandbox origin (D-17, FR-DIO-08).
     drawioBase: drawioSandboxBase(DRAWIO_VERSION),
     // Its frames are their own site on their own scheme, so Chromium's site isolation runs them in a renderer process
-    // of their own (IMPLEMENTATION 2.3): booting the editor on idle after start-up never holds up typing here (D-30).
+    // of their own: booting the editor on idle after start-up never holds up typing here (D-30).
     drawioIsolated: true,
     window: {
       openRepositoryWindow: (absRoot, o) => main.remote.openRepositoryWindow(absRoot, o),
       setWindowRepository: (absRoot, title) => main.remote.setWindowRepository(absRoot, title),
       confirmRepositoryFolder: (absPath, purpose) => main.remote.confirmRepositoryFolder(absPath, purpose),
       setThemeSource: (theme) => main.remote.setThemeSource(theme),
-      // "Images from other websites: Click to load" at the network level (B7): main's request filter.
+      // "Images from other websites: Click to load" at the network level: main's request filter.
       setRemoteImageMode: (mode) => main.remote.setRemoteImageMode(mode),
       allowRemoteImages: (urls) => main.remote.allowRemoteImages(urls),
       ...(frame ? { frame } : {}),
@@ -250,7 +253,7 @@ if (real) {
   // Welcome opens it, so not-a-repository, another window and failures are shown as for Open folder… (FR-REPO-01).
   const openPath = (absPath: string) => requestOpenRepository(absPath);
   main.on('open-path', (e) => openPath((e as { absPath: string }).absPath));
-  // B3: main restarted the host after a crash. Another restart while this one runs reconnects once more after it. The
+  // Main restarted the host after a crash. Another restart while this one runs reconnects once more after it. The
   // first connections settle first (a crash during start-up: their ports from the old host must not replace the new
   // ones). A restarted host may be slow to hand out ports (it gets the old grants first): up to a minute, three tries.
   const firstConnections = Promise.allSettled([hostP, workersReady]);

@@ -11,7 +11,6 @@ import type { RecentWindowRepository } from '@gitedit/platform-electron';
 export interface RecentRepositoryStore {
   list(): Promise<readonly RecentWindowRepository[]>;
   touch(absPath: string, title: string): Promise<void>;
-  remove(absPath: string): Promise<void>;
 }
 
 const sameKey = (a: string, b: string) => (process.platform === 'win32' || process.platform === 'darwin' ? a.toLowerCase() === b.toLowerCase() : a === b);
@@ -61,11 +60,6 @@ export function createRecentRepositoryStore(file: string, o: { max?: number; now
         const list = await load();
         const entry: RecentWindowRepository = { absPath, title, lastOpenedAt: now().toISOString() };
         await save([entry, ...list.filter((r) => !sameKey(r.absPath, absPath))]);
-      }),
-    remove: (absPath) =>
-      serial(async () => {
-        const list = await load();
-        await save(list.filter((r) => !sameKey(r.absPath, absPath)));
       }),
   };
 }

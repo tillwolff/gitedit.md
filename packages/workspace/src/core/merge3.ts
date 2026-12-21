@@ -1,5 +1,5 @@
 /**
- * A small line-based three-way merge (diff3) for draft recovery (NFR-05, IMPLEMENTATION 3.4 "Recovery drafts"): the
+ * A small line-based three-way merge (diff3) for draft recovery (NFR-05): the
  * draft was made against `base`, the disk now has `theirs`. Non-overlapping changes merge; overlapping or touching
  * changes that differ are a conflict (the UI then offers compare / keep draft / discard). Conservative on purpose.
  */
@@ -74,7 +74,7 @@ function render(base: readonly string[], gs: number, ge: number, hunks: readonly
 }
 
 /** Lines including their terminator, so joining restores the text exactly. */
-export function splitLines(text: string): string[] {
+function splitLines(text: string): string[] {
   const out: string[] = [];
   let pos = 0;
   while (pos < text.length) {
@@ -90,7 +90,7 @@ export function splitLines(text: string): string[] {
 }
 
 /** Myers diff over lines (after trimming the common prefix and suffix), as hunks in base coordinates. */
-export function diffHunks(a: readonly string[], b: readonly string[], maxD = 1000): Hunk[] {
+function diffHunks(a: readonly string[], b: readonly string[], maxD = 1000): Hunk[] {
   let pre = 0;
   while (pre < a.length && pre < b.length && a[pre] === b[pre]) pre++;
   let suf = 0;

@@ -6,7 +6,7 @@ import { NOT_BUILT, built, clickCanvas, go, launch, openFolder, pageRoute, type 
 import { liveProviders, newChat, openChat, sendChat, setUpProvider, type LiveProvider, type ToolCall } from './ai-ui';
 
 /**
- * The diagram AI flows against a real model (T14; FR-AI-26, FR-AI-41 to FR-AI-43, D-34, D-43), in the built app with the
+ * The diagram AI flows against a real model (FR-AI-26, FR-AI-41 to FR-AI-43, D-34, D-43), in the built app with the
  * real bundled draw.io. The diagram tools lean on draw.io internals (the shim's `prepare`, `patch`, `convert` and
  * `shapes`: `Graph.normalizeModel`, `diffCells` / `patchPage`, `parseMermaidDiagram`, `importCsv`, the `Sidebar`
  * palettes, ELK and libavoid), which a draw.io update can change; the contract tests (`web/drawio-contract.spec.ts`,
@@ -18,7 +18,7 @@ import { liveProviders, newChat, openChat, sendChat, setUpProvider, type LivePro
  *   editor writes; the user's shapes stay;
  * - a closed diagram: `edit_diagram` renames one shape of a file and leaves the rest of it.
  * Every diagram tool call must succeed (a model that recovers from a failed conversion with hand-written XML would hide
- * the breakage). Run after every draw.io pin update; meant for the live AI checks before releases too (G11). After
+ * the breakage). Run after every draw.io pin update; meant for the live AI checks before releases too. After
  * `pnpm --filter @gitedit/desktop build`:
  *   GITEDIT_LIVE_ANTHROPIC_API_KEY=… pnpm --filter @gitedit/e2e exec playwright test --project=live-ai
  * Each provider configured in the `GITEDIT_LIVE_*` environment (`liveProviders` in `ai-ui.ts`) runs the flows once.

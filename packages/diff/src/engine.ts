@@ -19,7 +19,7 @@ import {
 } from './types';
 
 /**
- * The rendered-diff engine (D-10, IMPLEMENTATION 3.6). DOM-free; runs in the markdown worker.
+ * The rendered-diff engine (D-10). DOM-free; runs in the markdown worker.
  *
  * Steps: load both sides (mdast by OID) → split into blocks keeping the hierarchy (leaves vs containers) →
  * align (trim common prefix/suffix, patience anchors on unique hashes, Myers between anchors, pair del/ins runs by

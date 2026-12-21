@@ -1,17 +1,32 @@
-import { SegmentedControl, Select } from '@gitedit/ui';
+import { Button, SegmentedControl, Select } from '@gitedit/ui';
+import { CONTENT_WIDTH_DEFAULT, CONTENT_WIDTH_MAX, clampContentWidth, customContentWidth, isCustomContentWidth } from '../../services/contentWidth';
 import type { DiagramImagePage, UserSettings } from '../../services/types';
 import { FONT_SCALES } from './model';
 import { SettingRow, SettingsSectionFrame, SwitchRow, useUserSettings } from './rows';
 
 /**
- * The sections of the Settings screen that edit plain user settings (Settings board, REQUIREMENTS §12 user layer).
+ * The sections of the Settings screen that edit plain user settings (Settings board).
  * Every control writes `UserSettings` at once; the views that have their own switch for the same setting (Read | Edit
  * in the page header, Split in Source, the diff switches) change the same value.
  */
 
-/** Appearance: theme (FR-UX-03), text size (`fontScale`), page width (`contentWidth`). */
+/**
+ * Appearance: theme (FR-UX-03), text size (`fontScale`), page width (`contentWidth`, #180): Default | Full width | Custom.
+ * Dragging a page's edge in Read or Edit makes it Custom; pressing Custom goes back to the last custom width
+ * (`contentWidthCustom`). Under the page width: the width set now and "Reset to default", off while it is Default.
+ */
+type PageWidthChoice = 'default' | 'full' | 'custom';
+
 export function AppearanceSection() {
   const { settings, update } = useUserSettings();
+  const contentWidth = clampContentWidth(settings.contentWidth);
+  const widthChoice: PageWidthChoice = contentWidth === CONTENT_WIDTH_DEFAULT ? 'default' : contentWidth === CONTENT_WIDTH_MAX ? 'full' : 'custom';
+  const chooseWidth = (choice: PageWidthChoice) => {
+    if (choice === 'default') update({ contentWidth: CONTENT_WIDTH_DEFAULT });
+    else if (choice === 'full') update({ contentWidth: CONTENT_WIDTH_MAX });
+    // Pressed again while Custom: the width stays.
+    else if (!isCustomContentWidth(contentWidth)) update({ contentWidth: customContentWidth(settings.contentWidthCustom) });
+  };
   return (
     <SettingsSectionFrame id="appearance" title="Appearance" lead="How GitEdit looks. On this computer, for every repository.">
       <SettingRow
@@ -44,19 +59,37 @@ export function AppearanceSection() {
       />
       <SettingRow
         title="Page width"
-        description="How wide pages are in Read and Edit."
+        description="How wide the text is in Read and Edit. Drag the edge of a page to choose a custom width; a double-click on the edge goes back to the default."
         control={
-          <SegmentedControl<UserSettings['contentWidth']>
+          <SegmentedControl<PageWidthChoice>
             label="Page width"
-            value={settings.contentWidth}
-            onChange={(contentWidth) => update({ contentWidth })}
+            value={widthChoice}
+            onChange={chooseWidth}
             options={[
-              { value: 'normal', label: 'Normal' },
-              { value: 'wide', label: 'Wide' },
+              { value: 'default', label: 'Default' },
+              { value: 'full', label: 'Full width' },
+              { value: 'custom', label: 'Custom' },
             ]}
           />
         }
-      />
+      >
+        <div className="ge-settings-row__below" data-testid="settings-page-width-now">
+          <span>
+            {contentWidth === CONTENT_WIDTH_MAX
+              ? 'Now: as wide as the window allows'
+              : `Now: ${contentWidth} px${contentWidth === CONTENT_WIDTH_DEFAULT ? ' (default)' : ''}`}
+          </span>
+          <Button
+            variant="link"
+            size={28}
+            hint={`Press to go back to the default page width (${CONTENT_WIDTH_DEFAULT} px)`}
+            isDisabled={contentWidth === CONTENT_WIDTH_DEFAULT}
+            onPress={() => update({ contentWidth: CONTENT_WIDTH_DEFAULT })}
+          >
+            Reset to default
+          </Button>
+        </div>
+      </SettingRow>
     </SettingsSectionFrame>
   );
 }

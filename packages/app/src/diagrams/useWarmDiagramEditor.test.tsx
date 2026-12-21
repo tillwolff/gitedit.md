@@ -23,8 +23,8 @@ function withoutDiagrams(s: AppServices) {
 }
 
 /**
- * Warming the draw.io editor on the first hover or focus of an "Edit diagram" action (IMPLEMENTATION 3.9 "Start-up",
- * D-30): the preload where the editor's frame shares the page's main thread (dev:web), instead of on idle.
+ * Warming the draw.io editor on the first hover or focus of an "Edit diagram" action (D-30): the preload where the
+ * editor's frame shares the page's main thread (dev:web), instead of on idle.
  */
 function setup(o: { isolated?: boolean; repository?: boolean } = {}) {
   const s = createMockServices({

@@ -1,7 +1,7 @@
 /**
  * What an ignore or attributes file of a repository can cost the web engine (`ignore.ts`, `attributes.ts`,
- * `path-pattern.ts`, `wildmatch.ts`; the review of the round 3 fixes, P5): the bounds on a file and a line, and the
- * time and memory for the shapes the review measured. A reader without its bounds fails these, it does not hang: every
+ * `path-pattern.ts`, `wildmatch.ts`): the bounds on a file and a line, and the
+ * time and memory for the costliest shapes measured. A reader without its bounds fails these, it does not hang: every
  * loop stops asking once its time limit has passed. The limits are several times what the readers take (the figures
  * in the comments, from a shared machine with four cores).
  */
@@ -35,12 +35,12 @@ async function timed<T>(items: readonly T[], limit: number, ask: (item: T) => un
   return performance.now() - start;
 }
 
-/** 300 new pages in 85 folders, as the review's measurement had them. */
+/** 300 new pages in 85 folders, as the measurements had them. */
 const NEW_PAGES = Array.from({ length: 300 }, (_, i) => `docs/guides/part-${i % 17}/section-${i % 5}/a-new-page-about-something-${i}.md`);
 
 const ignoreReader = (files: Record<string, string>) => createIgnoreReader(async (p) => files[p] ?? null);
 
-describe('the memory of the readers for a megabyte of sets (P5)', () => {
+describe('the memory of the readers for a megabyte of sets', () => {
   // First in this file, and the readers are kept: memory that is given back while a test runs would hide what it took.
   const kept: unknown[] = [];
 
@@ -75,7 +75,7 @@ describe('the memory of the readers for a megabyte of sets (P5)', () => {
   });
 });
 
-describe('the bounds of the ignore reader (P5)', () => {
+describe('the bounds of the ignore reader', () => {
   it('has a megabyte for a file and 4,096 bytes for a line', () => {
     expect(MAX_IGNORE_FILE_BYTES).toBe(MEGABYTE);
     expect(MAX_IGNORE_LINE_BYTES).toBe(4096);
@@ -158,7 +158,7 @@ describe('the bounds of the ignore reader (P5)', () => {
   });
 });
 
-describe('the time and memory of the ignore reader for the shapes of the review (P5)', () => {
+describe('the time and memory of the ignore reader for its costliest shapes', () => {
   // Without the bounds: 0.95 s for each new file (the reader), and for each path (the matcher). With them: 0 and 2 ms.
   it('a megabyte of `**` and a slash in one line', { timeout: 60_000 }, async () => {
     const line = `${'**/'.repeat(349_520)}x`;
@@ -221,7 +221,7 @@ describe('the time and memory of the ignore reader for the shapes of the review 
   });
 });
 
-describe('the bounds of the attributes reader (P5)', () => {
+describe('the bounds of the attributes reader', () => {
   const attributeReader = (files: Record<string, string>) => createAttributeReader(async (p) => files[p] ?? null);
 
   it('answers "not known" below an attributes file of more than a megabyte, and never "no filter"', async () => {

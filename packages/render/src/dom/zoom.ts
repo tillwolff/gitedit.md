@@ -10,7 +10,7 @@ import PanzoomEs from '@panzoom/panzoom/dist/panzoom.es.js';
 const Panzoom = PanzoomEs as typeof PanzoomFn;
 
 /**
- * Diagram zoom and pan (FR-MD-04, IMPLEMENTATION 3.5 "Zoom and pan"): `@panzoom/panzoom` 4.6 on the content element
+ * Diagram zoom and pan (FR-MD-04): `@panzoom/panzoom` 4.6 on the content element
  * inside a clipping viewport. Ctrl/Cmd + wheel zooms at the pointer (also trackpad pinch, which arrives as a wheel
  * event with `ctrlKey`), a plain wheel scrolls the page, two-finger touch pinches, dragging pans, and the keyboard
  * works when the viewport has focus (`+` / `-` zoom, `0` resets, arrows pan). Transform origin is the top left

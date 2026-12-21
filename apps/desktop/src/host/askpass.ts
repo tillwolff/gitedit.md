@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { ASKPASS_CLIENT_SOURCE, askpassEnv, handleAskpassRequest, type AskpassCallbacks } from '@gitedit/git';
 
 /**
- * The host side of the git askpass bridge (FR-REPO-03, IMPLEMENTATION 3.7 "Credentials"):
+ * The host side of the git askpass bridge (FR-REPO-03):
  *
  * 1. The host writes the launcher (`askpass.sh`) and the client (`askpass-main.cjs`, `ASKPASS_CLIENT_SOURCE`) into
  *    `dir` and listens on a named pipe (Windows) / Unix socket.
@@ -27,7 +27,7 @@ export interface AskpassServer {
   close(): Promise<void>;
 }
 
-export interface AskpassServerOptions {
+interface AskpassServerOptions {
   /** Folder for the launcher and client scripts (app data, outside any repository). */
   readonly dir: string;
   /** The runtime the launcher starts the client with (`process.execPath`: Electron in the host, Node in tests). */

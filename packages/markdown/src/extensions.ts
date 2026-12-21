@@ -18,7 +18,7 @@ import { taskListGuardFromMarkdown } from './tasklist';
  * Current set:
  * - GFM (tables, footnotes, task lists, strikethrough, autolink literals),
  * - YAML front matter (`---` fences at offset 0 only),
- * - `micromark-extension-github-math` (`./math`): GitHub's delimiter rules (IMPLEMENTATION 3.5). Node types are
+ * - `micromark-extension-github-math` (`./math`): GitHub's delimiter rules. Node types are
  *   mdast-util-math's `inlineMath` / `math`; the delimiter form is in `data.math`.
  * - syntax capture (`./syntax`): exact destination/title/label sub-ranges in `data.syntax` of links, images,
  *   references and definitions (relative offsets).
@@ -30,7 +30,7 @@ import { taskListGuardFromMarkdown } from './tasklist';
  *   on their line.
  * - `md-4`: literal autolinks are located by a search of their own instead of a regular expression (no error for a
  *   long one; a place after an escaped backslash is exact); front matter is read by `./yaml` (the line of a key
- *   written twice is the key's own; more than 100 aliases are an error) (R3-14).
+ *   written twice is the key's own; more than 100 aliases are an error).
  */
 export const PARSER_VERSION = 'md-4';
 

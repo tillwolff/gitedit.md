@@ -2,18 +2,19 @@ import { GitEditError } from '@gitedit/platform';
 import { isMap, isScalar, stringify } from 'yaml';
 import { configFileTooLarge, configTooLargeToChange } from '../config';
 import { pairWithKey, parseConfigYaml } from '../config/yaml';
+import { pageStem } from '../core/paths';
 
 /**
  * Order files and small config writes (FR-TREE-04/05, Q-15).
  *
  * `.order` uses the Azure DevOps Wiki format: one entry per line, names without `.md`, unlisted entries appended
  * alphabetically by the tree. Rewrites keep leading `#` comment lines. Config writes splice one scalar so every other
- * byte of `.gitedit/config.yml` stays (IMPLEMENTATION 3.8 "YAML write-back").
+ * byte of `.gitedit/config.yml` stays.
  */
 
 /** Order-file entry of a child (`deploy.md` → `deploy`, folders as named). */
 export function orderEntryName(name: string): string {
-  return name.replace(/\.(md|markdown)$/i, '');
+  return pageStem(name);
 }
 
 /** Text of an order file listing `names`, keeping the header comments of `previous`. */

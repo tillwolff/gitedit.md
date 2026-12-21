@@ -11,7 +11,7 @@ import {
   setSpacesInConfigText,
 } from '../src/index';
 
-/** The fixture repo's `.gitedit/config.yml` (tools/fixture-repo), REQUIREMENTS §12 in full. */
+/** The fixture repo's `.gitedit/config.yml` (tools/fixture-repo), every key. */
 const FIXTURE_CONFIG = `# GitEdit.md repository settings. See REQUIREMENTS.md section 12.
 version: 1
 
@@ -60,7 +60,7 @@ ai:
   llmsTxt: { enabled: true, path: llms.txt, full: false }
 `;
 
-describe('.gitedit/config.yml (REQUIREMENTS §12)', () => {
+describe('.gitedit/config.yml', () => {
   it('reads the full example without diagnostics', () => {
     const r = resolveConfigText(FIXTURE_CONFIG);
     expect(r.diagnostics).toEqual([]);

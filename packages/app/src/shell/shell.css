@@ -1,9 +1,9 @@
 /*
- * App shell, page header, breadcrumb and status bar (owner: app/shell). Values from design-specs/Main.md §2.1-2.2
- * and StatusBar.md §2; every colour is a @gitedit/ui token (light and dark follow the OS).
+ * App shell, page header, breadcrumb and status bar (owner: app/shell). Every colour is a @gitedit/ui token (light
+ * and dark follow the OS).
  */
 
-/* ---------------------------------------------------------------- frame (Main.md §2.1) */
+/* ---------------------------------------------------------------- frame */
 .ge-frame {
   position: relative;
   display: flex;
@@ -90,7 +90,7 @@
   user-select: none;
 }
 
-/* ---------------------------------------------------------------- page header (Main.md §2.2) */
+/* ---------------------------------------------------------------- page header */
 .ge-pagehead {
   height: var(--ge-header-height);
   flex-shrink: 0;
@@ -156,7 +156,7 @@
   font-weight: 500;
 }
 
-/* ---------------------------------------------------------------- status bar (StatusBar.md §2) */
+/* ---------------------------------------------------------------- status bar */
 .ge-sbar {
   height: var(--ge-statusbar-height);
   flex-shrink: 0;
@@ -193,7 +193,7 @@
   padding: 0 6px 0 8px;
 }
 .ge-sbar__btn[data-hovered] {
-  background: var(--ge-surface-selected); /* proposed hover #EBEBEB (StatusBar.md §4) */
+  background: var(--ge-surface-selected); /* proposed hover #EBEBEB */
 }
 .ge-sbar__btn.is-pressed,
 .ge-sbar__btn[data-pressed] {
@@ -621,6 +621,7 @@
   flex-grow: 1;
   min-height: 0;
   overflow-y: auto;
+  scrollbar-gutter: stable;
 }
 .ge-problems__tree {
   position: relative;

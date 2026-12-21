@@ -2,7 +2,7 @@ import { GitEditError, isAbortError, toGitEditError } from './errors';
 import { ValueStore, type Observable } from './events';
 
 /**
- * Long-running operations (IMPLEMENTATION 2.5): clone, fetch, pull, push, commit (hooks), merge, tree builds,
+ * Long-running operations: clone, fetch, pull, push, commit (hooks), merge, tree builds,
  * index builds. They return a {@link Task}: `{ result, progress, cancel }` and honour an `AbortSignal`.
  *
  * Semantics:
@@ -110,9 +110,4 @@ export function runTask<T>(title: string, executor: (ctx: TaskContext) => Promis
       controller.abort(reason ?? 'cancelled');
     },
   };
-}
-
-/** A task that is already finished (useful in mocks and for trivial operations). */
-export function completedTask<T>(title: string, value: T): Task<T> {
-  return runTask(title, async () => value, { cancellable: false });
 }

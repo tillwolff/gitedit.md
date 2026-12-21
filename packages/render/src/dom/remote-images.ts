@@ -52,7 +52,7 @@ const NOTE_CLASS = 'ge-remote-image__note';
 const HELD_CLASS = 'ge-remote-image__held';
 
 /** The note under the placeholder of an image an AI edit added (FR-AI-13). */
-export function heldImageNote(by: string): string {
+function heldImageNote(by: string): string {
   return `Added by ${by}. Images AI adds always wait until you press them.`;
 }
 
@@ -94,7 +94,7 @@ export function isRemoteImageUrl(value: string, doc: Document): boolean {
 /**
  * `true` for an absolute `http(s)` URL on the document's own origin (`https://<app>/x`, `//<app>/x`): one a document
  * wrote, never one the app made (its images are root-relative, `/repo-asset/…` on the web, or have a scheme of their
- * own). Such an image is never loaded (F58 review, W1): it would reach the app's own files and
+ * own). Such an image is never loaded: it would reach the app's own files and
  * service worker from a repository's document (`/assets/<large file>?1`, `?2`, … filling the storage the repositories
  * live in).
  */

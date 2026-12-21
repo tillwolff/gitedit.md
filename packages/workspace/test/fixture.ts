@@ -1,6 +1,6 @@
 import type { TreeSpecRoot } from '../src/index';
 
-/** The PageTree board fixture (design-specs/PageTree.md §8). */
+/** The PageTree board fixture. */
 export const PAGE_TREE_FIXTURE: TreeSpecRoot = {
   docsRoot: 'docs',
   title: 'Platform docs',

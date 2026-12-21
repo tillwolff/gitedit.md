@@ -8,6 +8,7 @@ import { useLocation } from '../router';
 import { trustedWorkerUrl } from '../lib/trusted';
 import { describeError } from '../services/errors';
 import { plural } from '../services/format';
+import { highlightRegistry } from '../screens/page/read/findText';
 
 /** Zoom steps of the File screen (CSS pixels per PDF point); `fit` follows the width of the view. */
 const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3] as const;
@@ -26,7 +27,7 @@ const SEARCH_SLICE_MS = 12;
 type FindKeyEvent = Parameters<NonNullable<SearchFieldProps['onKeyDown']>>[0];
 
 /** More matches than this are not counted on (search stops, the count says "10000+"). */
-export const PDF_MATCH_LIMIT = 10_000;
+const PDF_MATCH_LIMIT = 10_000;
 
 /** Highlight names of the matches (`::highlight(...)` in files.css). */
 const HIGHLIGHT_MATCH = 'ge-pdf-match';
@@ -44,7 +45,7 @@ interface SearchResult {
 /**
  * A PDF drawn with pdf.js (FR-ASSET-12, D-40): every page as a canvas, drawn when it scrolls into view and again
  * after a zoom, in pdf.js's own worker (its URL through the `gitedit-worker` Trusted Types policy), with pdf.js's text
- * layer over it so the text can be selected and copied (F37). The bytes come from the FileService: a PDF file, or a
+ * layer over it so the text can be selected and copied. The bytes come from the FileService: a PDF file, or a
  * Word document or presentation it typeset. `page` (the File screen) has a toolbar with the page count, find (Mod+F:
  * every match highlighted with the CSS Custom Highlight API, Enter / Shift+Enter go through them) and the zoom; `pane`
  * (a side of a diff or a merge) always fits its width.
@@ -153,7 +154,7 @@ export function PdfView({ data, variant, label }: { readonly data: Uint8Array; r
 
   // Every match on a page with a text layer highlighted, the current one stronger (no change to the DOM).
   useEffect(() => {
-    const registry = highlights();
+    const registry = highlightRegistry();
     if (!registry || !matches || matches.length === 0) return;
     const all = new Highlight();
     const now = new Highlight();
@@ -420,17 +421,6 @@ function PdfPageCanvas({
       {failed ? <span className="ge-fp-pdf__failed">This page could not be drawn.</span> : null}
     </div>
   );
-}
-
-interface HighlightRegistry {
-  set(name: string, highlight: Highlight): unknown;
-  delete(name: string): boolean;
-}
-
-/** The CSS Custom Highlight API's registry (Chromium/Electron), or `null` (happy-dom): then nothing is highlighted. */
-function highlights(): HighlightRegistry | null {
-  const css = (globalThis as { CSS?: { highlights?: HighlightRegistry } }).CSS;
-  return css?.highlights && typeof (globalThis as { Highlight?: unknown }).Highlight === 'function' ? css.highlights : null;
 }
 
 /** The index of the first page whose bottom is below the top of the window (the page being read), else 0. */

@@ -175,18 +175,6 @@ function lineOps(a: readonly string[], b: readonly string[]): ('=' | '-' | '+')[
   return ops;
 }
 
-/** Added and removed line counts of a unified diff. */
-export function diffStat(diff: string): { readonly added: number; readonly removed: number } {
-  let added = 0;
-  let removed = 0;
-  for (const l of diff.split('\n')) {
-    if (l.startsWith('+++') || l.startsWith('---')) continue;
-    if (l.startsWith('+')) added++;
-    else if (l.startsWith('-')) removed++;
-  }
-  return { added, removed };
-}
-
 /** The markers that set repository content and app-added context apart from the user's words (FR-AI-12, FR-AI-44). */
 const MARKERS = /<(\/?)(repository-content|app-context|added-context)(?=[\s>/]|$)/gi;
 

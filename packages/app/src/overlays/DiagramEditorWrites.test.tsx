@@ -39,11 +39,11 @@ interface FakeClientLike {
   aiCalls: [string, unknown, number | undefined][];
   change(xml: string, currentPage?: number): void;
   command(command: string): void;
-  /** Themes the editor was switched to while open (F24). */
+  /** Themes the editor was switched to while open. */
   themes: boolean[];
 }
 
-// Counts the main thread's canonical forms (slow-disk audit, finding 25: one per write, none per change).
+// Counts the main thread's canonical forms (slow-disk audit: one per write, none per change).
 vi.mock('@gitedit/drawio', async (importOriginal) => {
   const real = await importOriginal<typeof import('@gitedit/drawio')>();
   return {
@@ -166,7 +166,7 @@ const TINY_PNG = ((): Uint8Array => {
  */
 const renders: { readonly kind: 'svg' | 'png'; readonly write: boolean; readonly page: number | undefined; readonly xml: string }[] = [];
 const previewDelay = { ms: 0 };
-/** The next PNG write renders smaller than the diagram (draw.io's canvas limit, B6). */
+/** The next PNG write renders smaller than the diagram (draw.io's canvas limit). */
 const pngDownscaled = { next: false };
 function renderer(): DiagramRendererLike {
   return {
@@ -650,7 +650,7 @@ describe('the open editor stays responsive on a slow disk (slow-disk audit, D-36
     expect(renders.find((r) => r.write)?.page).toBe(1);
   });
 
-  it('follows a change between light and dark at once, without loading the diagram again (F24, Q-36)', async () => {
+  it('follows a change between light and dark at once, without loading the diagram again (Q-36)', async () => {
     const s = services();
     await s.settings.update({ theme: 'light' });
     await openOverview(s);
@@ -664,7 +664,7 @@ describe('the open editor stays responsive on a slow disk (slow-disk audit, D-36
     expect(fake.clients).toHaveLength(1);
   });
 
-  it('warns when the image of a .drawio.png write is smaller than the diagram, until a write fits again (B6)', async () => {
+  it('warns when the image of a .drawio.png write is smaller than the diagram, until a write fits again', async () => {
     const s = services();
     const png = 'docs/architecture/diagrams/big.drawio.png';
     await s.diagrams.createAt({ path: png, xml: SAMPLE_XML, image: TINY_PNG });
@@ -683,7 +683,7 @@ describe('the open editor stays responsive on a slow disk (slow-disk audit, D-36
     await waitFor(() => expect(within(e).queryByTestId('diagram-downscaled')).toBeNull());
   });
 
-  it('"Image shows" picks the page the image of a multi-page diagram shows, stored in the file, and back (F22)', async () => {
+  it('"Image shows" picks the page the image of a multi-page diagram shows, stored in the file, and back', async () => {
     const s = services();
     const TWO = twoPages(SAMPLE_XML);
     const png = 'docs/architecture/diagrams/two.drawio.png';
@@ -718,7 +718,7 @@ describe('the open editor stays responsive on a slow disk (slow-disk audit, D-36
     expect(await stored()).not.toContain('gitedit-image-page');
   });
 
-  it('a page chosen for the image while another program wrote the file is written after the reload takes that version (F22)', async () => {
+  it('a page chosen for the image while another program wrote the file is written after the reload takes that version', async () => {
     const s = services();
     const png = 'docs/architecture/diagrams/two.drawio.png';
     await s.diagrams.createAt({ path: png, xml: twoPages(SAMPLE_XML), image: TINY_PNG });
@@ -744,7 +744,7 @@ describe('the open editor stays responsive on a slow disk (slow-disk audit, D-36
     expect(within(e).getByTestId('diagram-image-page').getAttribute('aria-label')).toBe('Image shows: Deployment');
   });
 
-  it('a diagram kept after a failed write keeps the page chosen for its image: written with it, and Open again shows it (F22)', async () => {
+  it('a diagram kept after a failed write keeps the page chosen for its image: written with it, and Open again shows it', async () => {
     diagramWriteTiming.idleMs = 60_000;
     const s = services();
     const png = 'docs/architecture/diagrams/two.drawio.png';
@@ -773,7 +773,7 @@ describe('the open editor stays responsive on a slow disk (slow-disk audit, D-36
     await act(() => s.diagrams.flushWrites());
   });
 
-  it('a kept diagram written by diagrams.flushWrites keeps the page chosen for its image (F22)', async () => {
+  it('a kept diagram written by diagrams.flushWrites keeps the page chosen for its image', async () => {
     diagramWriteTiming.idleMs = 60_000;
     const s = services();
     const png = 'docs/architecture/diagrams/two.drawio.png';
@@ -797,7 +797,7 @@ describe('the open editor stays responsive on a slow disk (slow-disk audit, D-36
     expect(useDiagramStore.getState().unsaved).toEqual([]);
   });
 
-  it('shows no "Image shows" menu for a one-page diagram (F22)', async () => {
+  it('shows no "Image shows" menu for a one-page diagram', async () => {
     const s = services();
     const e = await openOverview(s);
     await within(e).findByTestId('diagram-rename-button');
@@ -1770,7 +1770,7 @@ describe('restored slash-menu diagrams reach their page (D-28)', () => {
   });
 });
 
-/** `xml` with a second, empty page "Deployment" (id `deploy`), for the image page menu (F22). */
+/** `xml` with a second, empty page "Deployment" (id `deploy`), for the image page menu. */
 function twoPages(xml: string): string {
   return xml.replace(
     '</mxfile>',

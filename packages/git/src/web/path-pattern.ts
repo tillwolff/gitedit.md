@@ -1,6 +1,6 @@
 /**
  * One line's pattern of `.gitignore` or `.gitattributes` as git's `dir.c` holds and matches it (`parse_path_pattern`,
- * `match_basename`, `match_pathname`), above {@link compileWildmatch} (the review of the round 3 fixes, P5 and P1).
+ * `match_basename`, `match_pathname`), above {@link compileWildmatch}.
  *
  * git does not hand every line to its matcher, and neither does this: a repository's ignore file may hold tens of
  * thousands of lines, and status asks each of them for every new file.

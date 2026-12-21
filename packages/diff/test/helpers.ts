@@ -1,10 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { normalizeLineBreaks } from '@gitedit/text';
-import { formatWordDiff, type DiffNode, type RenderedDiffBlock } from '../src/index';
+import type { DiffNode, RenderedDiffBlock } from '../src/index';
 
 /** Board texts from tools/fixture-repo (canonical LF even if a checkout converted line endings). */
 export const fixture = (name: string): string => normalizeLineBreaks(readFileSync(join(__dirname, 'fixtures', name), 'utf8'));
+
+/** `[-x-]` / `{+x+}` markup of runs (the inverse of `parseWordDiff`). */
+export function formatWordDiff(runs: readonly { readonly op: '' | 'add' | 'del'; readonly text: string }[]): string {
+  return runs.map((r) => (r.op === 'del' ? `[-${r.text}-]` : r.op === 'add' ? `{+${r.text}+}` : r.text)).join('');
+}
 
 /** Compact one-line description of a rendered block: `type change text`. */
 export function describe1(b: RenderedDiffBlock): string {

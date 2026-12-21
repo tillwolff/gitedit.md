@@ -5,9 +5,9 @@ import { decode, DEFAULT_ENCODING, encode } from '@gitedit/text';
 import { isAssetPath, isMarkdownPath } from '@gitedit/workspace';
 
 /**
- * Git in the repo worker (the web plan's phases 2 and 3; D-12, D-60): a repository is opened in the browser by a sparse
- * partial clone over the relay (`@gitedit/git/web`'s `sparseClone`), read with the web engine's reader and written with
- * its writer (commit, branches, fetch, pull, push).
+ * Git in the repo worker (D-12, D-60): a repository is opened in the browser by a sparse partial clone over the relay
+ * (`@gitedit/git/web`'s `sparseClone`), read with the web engine's reader and written with its writer (commit,
+ * branches, fetch, pull, push).
  */
 
 /** Why a repository is read-only in a read-only repo host (`RepoHostOptions.readOnly`, `GitCapabilities.readOnlyReason`). */
@@ -49,8 +49,8 @@ const SETTINGS_FILES = new Set(['.gitignore', '.gitattributes', '.markdownlint.j
  */
 export function inWebCheckout(path: RelPath): boolean {
   // A path that is not a canonical RelPath is left out (kept in the index only). One not in NFC would share a file
-  // with its NFC twin, because the browser's files are named in NFC (F58 security review, S6). One with an empty part
-  // (`docs//x.md`, from a tree no git program writes) is `docs/x.md` to the file system (round 3 review, R3-11). The
+  // with its NFC twin, because the browser's files are named in NFC. One with an empty part
+  // (`docs//x.md`, from a tree no git program writes) is `docs/x.md` to the file system. The
   // clone and every later write ask here, so they cannot disagree.
   if (!isRelPath(path)) return false;
   const name = path.slice(path.lastIndexOf('/') + 1);
@@ -61,7 +61,7 @@ export function inWebCheckout(path: RelPath): boolean {
  * Where a web clone notes what it left out (inside `.git`, so it goes with the repository and is never a page): the
  * files the app wanted that were each over the pack limit (`SparseCloneResult.tooLarge`), as `{ "leftOut": [paths] }`.
  */
-export const LEFT_OUT_FILE = '.git/gitedit-left-out.json' as RelPath;
+const LEFT_OUT_FILE = '.git/gitedit-left-out.json' as RelPath;
 
 /** Writes {@link LEFT_OUT_FILE} (only when something was left out). */
 export async function writeLeftOut(fs: FileSystem, paths: readonly RelPath[]): Promise<void> {
@@ -110,7 +110,7 @@ export function cloneUrlOf(url: string): string {
   return u.toString().replace(/\/+$/, '');
 }
 
-export interface CloneIntoOptions {
+interface CloneIntoOptions {
   readonly fs: FileSystem;
   readonly url: string;
   readonly http: HttpClient;

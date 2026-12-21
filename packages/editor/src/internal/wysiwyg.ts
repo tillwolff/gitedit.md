@@ -49,14 +49,14 @@ import { changeMarksExact, changeMarksMeta, changeMarksPlugin } from './change-m
 import { getSlash, slashAllowed, slashMeta, slashPlugin, type SlashState } from './slash';
 
 /**
- * The WYSIWYG mode: a ProseMirror view on the canonical document's projection (D-07, IMPLEMENTATION 3.4).
+ * The WYSIWYG mode: a ProseMirror view on the canonical document's projection (D-07).
  *
  * Every transaction is printed through `CanonicalDocument.applyTransaction` synchronously in `dispatchTransaction`
  * (the typing path never waits, NFR-03); a corrective projection is adopted with `syncTransaction` in the same
  * dispatch. Undo/redo never use `prosemirror-history`: they call the canonical history and re-project (FR-EDIT-15).
  */
 
-export interface WysiwygHooks {
+interface WysiwygHooks {
   /** After every dispatch (state changed, selection or doc). */
   onUpdate(prev: EditorState, tr: Transaction): void;
   /** Canonical changes queued while the printer ran are emitted now (with the final selection). */
@@ -99,7 +99,7 @@ function sameShapeAt(a: PMNode, b: PMNode, pos: number): boolean {
 }
 
 /** A selection for canonical offsets (text where possible, a node selection on atoms). */
-export function selectionAt(doc: PMNode, p: Projection, anchor: number, head: number): Selection {
+function selectionAt(doc: PMNode, p: Projection, anchor: number, head: number): Selection {
   const a = Math.max(0, Math.min(doc.content.size, safeToPm(p, anchor, anchor <= head ? 1 : -1)));
   const hd = Math.max(0, Math.min(doc.content.size, safeToPm(p, head, head < anchor ? 1 : -1)));
   const $a = doc.resolve(a);

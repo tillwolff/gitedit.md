@@ -18,7 +18,7 @@ interface Search {
 }
 
 /**
- * Find in page for Read mode (F49, FR-EDIT-17), the Read side of the editor's find bar: Mod+F opens a small bar at the
+ * Find in page for Read mode (FR-EDIT-17), the Read side of the editor's find bar: Mod+F opens a small bar at the
  * top right of the page (the words selected on the page go into it), every match is highlighted (CSS Custom Highlight
  * API, `findText.ts`), Enter / Shift+Enter or the arrows go to the next / previous match and bring it into view, Esc
  * closes the bar and removes the highlights. The query stays for the next Mod+F on this page. While the bar is open,

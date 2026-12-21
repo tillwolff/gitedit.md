@@ -23,13 +23,13 @@ export interface TlsConnectOptions {
   readonly signal?: AbortSignal;
   /**
    * How long the relay and the TLS handshake may take before the connection fails with `NETWORK` (`reason: 'timeout'`);
-   * default 30 s (F58 review: a relay that accepts and then sends nothing must not hang a git command for ever).
+   * default 30 s (a relay that accepts and then sends nothing must not hang a git command for ever).
    */
   readonly handshakeTimeoutMs?: number;
 }
 
 /** {@link TlsConnectOptions.handshakeTimeoutMs}'s default. */
-export const DEFAULT_HANDSHAKE_TIMEOUT_MS = 30_000;
+const DEFAULT_HANDSHAKE_TIMEOUT_MS = 30_000;
 /** Plaintext handed to rustls at a time, so a large request body never sits in WebAssembly memory whole. */
 const WRITE_SLICE = 16 * 1024;
 
@@ -71,7 +71,7 @@ export async function connectTls(options: TlsConnectOptions): Promise<TlsStream>
       if (options.relayUrl === undefined) throw new GitEditError('CONFIG_INVALID', 'No relay is configured.');
       return connectRelay({ relayUrl: options.relayUrl, host, port: p, client: build, webSocket: options.webSocket, signal });
     });
-  // One deadline for the relay's answer (also a proof of work) and the TLS handshake (F58 review).
+  // One deadline for the relay's answer (also a proof of work) and the TLS handshake.
   const timeoutMs = options.handshakeTimeoutMs ?? DEFAULT_HANDSHAKE_TIMEOUT_MS;
   const timeoutError = (): GitEditError =>
     new GitEditError('NETWORK', `${options.host} did not answer in time.`, { retryable: true, details: { reason: 'timeout', host: options.host } });
@@ -200,7 +200,7 @@ export async function connectTls(options: TlsConnectOptions): Promise<TlsStream>
   return {
     info,
     async write(bytes) {
-      // In slices, each encrypted and sent before the next: memory stays bounded for any body size (F58 review).
+      // In slices, each encrypted and sent before the next: memory stays bounded for any body size.
       let at = 0;
       do {
         if (failure !== undefined) throw failure;

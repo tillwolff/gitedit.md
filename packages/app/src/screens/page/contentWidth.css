@@ -1,0 +1,45 @@
+/*
+ * Page width dividers on the edges of the text column in Read and Edit (#180, ContentWidthResizers.tsx). Like the side
+ * panel's and the chat's dividers (shell.css, ai.css): an 8 px band that shows a hairline on hover. Each band sits
+ * `--ge-contentwidth-gap` outside the column (its hairline 20 px from the text), so it reads as apart from the text and
+ * a click at the start or end of a line still places the caret. At the widest column it still fits in Read's 24 px
+ * margin. In Edit the left band crosses the block handle's grip, which lies above it (the editor's layer) wherever it
+ * shows. Tokens only.
+ */
+.ge-contentwidth__edge {
+  --ge-contentwidth-gap: 16px;
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  bottom: 0;
+  width: 0;
+}
+.ge-contentwidth__resizer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+  outline: none;
+}
+.ge-contentwidth__edge.is-left > .ge-contentwidth__resizer {
+  right: var(--ge-contentwidth-gap);
+}
+.ge-contentwidth__edge.is-right > .ge-contentwidth__resizer {
+  left: var(--ge-contentwidth-gap);
+}
+.ge-contentwidth__resizer::after {
+  content: '';
+  position: absolute;
+  inset: 0 3px;
+  background: transparent;
+  transition: background-color var(--ge-duration-fast) var(--ge-ease);
+}
+.ge-contentwidth__resizer:hover::after {
+  background: var(--ge-border-strong);
+}
+.ge-contentwidth__resizer.is-dragging::after,
+.ge-contentwidth__resizer:focus-visible::after {
+  background: var(--ge-focus-color);
+}

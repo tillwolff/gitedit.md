@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createKatexRenderer } from '../src/math';
 
-/** `renderFallback`'s memo (F26): MathJax's verdicts are kept, a failure on the way (a chunk not loading) is not. */
+/** `renderFallback`'s memo: MathJax's verdicts are kept, a failure on the way (a chunk not loading) is not. */
 
 const calls: string[] = [];
 vi.mock('../src/mathjax', () => {
@@ -21,7 +21,7 @@ vi.mock('../src/mathjax', () => {
   };
 });
 
-describe('MathJax fallback memo (F26)', () => {
+describe('MathJax fallback memo', () => {
   it('tries again after a failure that is not a verdict, and keeps results and rejections', async () => {
     const k = createKatexRenderer();
     await expect(k.renderFallback!('x', false)).rejects.toThrow(/dynamically imported/);

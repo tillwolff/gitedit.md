@@ -20,7 +20,7 @@
 /** How long main waits for a renderer's answer to `before-close` while the window has no writes running. */
 export const CLOSE_FLUSH_MS = 3000;
 /** Waiting longer than this for a renderer that still writes shows {@link SAVING_CHANGES_BOX}. */
-export const CLOSE_SAVING_BOX_MS = 5000;
+const CLOSE_SAVING_BOX_MS = 5000;
 /** The longest main waits for a renderer that still writes; then it asks with {@link UNSAVED_CHANGES_BOX}. */
 export const CLOSE_MAX_WAIT_MS = 60_000;
 
@@ -54,7 +54,7 @@ export const UNSAVED_CHANGES_BOX = {
 } as const;
 
 /** The part of a `BrowserWindow` the guard uses. */
-export interface GuardedWindow {
+interface GuardedWindow {
   readonly id: number;
   isDestroyed(): boolean;
   close(): void;
@@ -276,12 +276,12 @@ export function createWriteActivity(now: () => number = Date.now): WriteActivity
 }
 
 /** How long a quit waits for the host's running file writes (the host's own limit: `host-api.ts` `writeDrainMs`). */
-export const QUIT_WRITE_DRAIN_MS = 30_000;
+const QUIT_WRITE_DRAIN_MS = 30_000;
 /** How long the host has to stop its git children and exit once its writes ended. */
-export const QUIT_HOST_STOP_MS = 2000;
+const QUIT_HOST_STOP_MS = 2000;
 
 /** The part of the host `utilityProcess` a quit stops. */
-export interface StoppableHost {
+interface StoppableHost {
   /** Asks the host to finish its running writes and stop (`gitedit:shutdown`). */
   shutdown(): void;
   /** Ends the host now. */
@@ -290,7 +290,7 @@ export interface StoppableHost {
   onceExit(listener: () => void): void;
 }
 
-export interface HostStopDeps {
+interface HostStopDeps {
   readonly host: StoppableHost;
   /** The host's writes running over all windows ({@link WriteActivity.inFlight}). */
   inFlight(): number;

@@ -72,7 +72,7 @@ function recordingRunner(): {
   };
 }
 
-describe('the git that ships with the app as the fallback (Q-02, F6)', () => {
+describe('the git that ships with the app as the fallback (Q-02)', () => {
   // The system git stands in for the bundled one: what matters is where it is tried and that its calls get its environment.
   const realGit = async () => (await makeEngine().engine.probe()).path;
 

@@ -11,4 +11,3 @@ export * from './projection';
 export * from './canonical';
 export * from './codemirror';
 export * from './pm';
-export { inferRepoStyle } from './style';

@@ -2,6 +2,7 @@ import { GitEditError } from '@gitedit/platform';
 import { mermaidPreviewFrom, type EditorHost } from '@gitedit/editor';
 import type { MathRenderer } from '@gitedit/render';
 import type { AppServices, RepoPath } from '../../../services/types';
+import { stripDocsRoot } from '../../../services/format';
 import { trustedHtml } from '../../../lib/trusted';
 import { createDiagramInEditor } from '../../../overlays/diagramStore';
 import { plainDiagramUrl } from '../../../diagrams/plainDiagrams';
@@ -9,7 +10,7 @@ import { isPlainDiagramPath } from '../../../services/diagramRendering';
 import { remoteImageGate } from '../../../components/remoteImages';
 
 /**
- * The {@link EditorHost} of a page (Edit.md, FR-EDIT-07, 08, 10, 12): everything the editor asks the app for goes
+ * The {@link EditorHost} of a page (FR-EDIT-07, 08, 10, 12): everything the editor asks the app for goes
  * through `AppServices`, so the editor never touches files, workers or the network itself.
  *
  * - Link picker (FR-EDIT-10): `search.quickOpen` (pages + headings), hrefs relative to the page through
@@ -19,7 +20,7 @@ import { remoteImageGate } from '../../../components/remoteImages';
  * - Mermaid preview (FR-EDIT-07): `pages.renderMermaid` (the sandbox) in the app's effective theme.
  * - Math preview (FR-EDIT-08): KaTeX from `@gitedit/render`, loaded lazily on first use of the editor; an editor made
  *   before it loaded renders its formulas again once it has (`whenMathLoaded`, `usePageEditor`). A formula KaTeX
- *   rejects is rendered with MathJax in the background (F26, as Read does); until then it shows KaTeX's error, and
+ *   rejects is rendered with MathJax in the background (as Read does); until then it shows KaTeX's error, and
  *   editors render their formulas again once MathJax's picture is there (`onMathFallback`, `usePageEditor`).
  * - "draw.io diagram" (FR-DIO-03/04, only where `diagrams.editorBase` exists): opens the diagram editor on a new
  *   diagram; its first Save stores the file per the asset strategy and the returned Markdown is inserted at the caret.
@@ -27,12 +28,12 @@ import { remoteImageGate } from '../../../components/remoteImages';
  *   the page editor refreshes the image when the preview changes).
  * - Images from other websites (Q-28, NFR-08): the page's gate from `components/remoteImages.ts`, shared with Read
  *   mode, the preview and diffs (setting "Images from other websites"; `usePageEditor` refreshes the images when it
- *   changes). "Download into repo" (F15) through `pages.downloadImage`, which stores the copy as an asset of the page.
+ *   changes). "Download into repo" through `pages.downloadImage`, which stores the copy as an asset of the page.
  * - Trusted renderer HTML through the `gitedit-html` Trusted Types policy; Copy through `system.copyText`.
  */
 export function createPageEditorHost(services: AppServices, path: RepoPath): EditorHost {
   const docsRoot = services.repositories.current.get()?.docsRoot ?? '';
-  const display = (p: RepoPath) => (docsRoot && p.startsWith(`${docsRoot}/`) ? p.slice(docsRoot.length + 1) : p);
+  const display = (p: RepoPath) => stripDocsRoot(p, docsRoot);
   const link = async (target: RepoPath, anchor?: string) => {
     if (target === path) return anchor ? `#${anchor}` : '#';
     const rel = await services.workspace.relativeLink(path, target);
@@ -85,7 +86,7 @@ export function createPageEditorHost(services: AppServices, path: RepoPath): Edi
     },
     assetUrl: (p) => (isPlainDiagramPath(p) ? plainDiagramUrl(services, p) : services.pages.assetUrl(p)),
     remoteImages: () => remoteImageGate(services, path),
-    // "Download into repo" (F15): the copy is stored like a picked file; the editor points the page at it.
+    // "Download into repo": the copy is stored like a picked file; the editor points the page at it.
     async downloadImage(url, o) {
       const { link } = await services.pages.downloadImage(path, url, { alt: o.alt, ...(o.signal ? { signal: o.signal } : {}) });
       return { src: link };
@@ -121,7 +122,7 @@ export function whenMathLoaded(): Promise<void> | null {
   return math ? null : loadMath();
 }
 
-/** MathJax results of formulas KaTeX rejected (F26): the HTML, or `PENDING` while MathJax works on it. */
+/** MathJax results of formulas KaTeX rejected: the HTML, or `PENDING` while MathJax works on it. */
 const PENDING = Symbol('pending');
 const fallbacks = new Map<string, string | typeof PENDING>();
 /** Typing a formula passes through many states; the map is cleared rather than grown without bound. */
@@ -152,7 +153,7 @@ function mathFallback(renderer: MathRenderer, tex: string, display: boolean): st
   return null;
 }
 
-/** Calls `listener` whenever MathJax finished a formula the editor showed as an error (F26); returns the unsubscribe. */
+/** Calls `listener` whenever MathJax finished a formula the editor showed as an error; returns the unsubscribe. */
 export function onMathFallback(listener: () => void): () => void {
   fallbackListeners.add(listener);
   return () => {

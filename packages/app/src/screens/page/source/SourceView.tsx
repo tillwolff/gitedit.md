@@ -5,6 +5,7 @@ import type { CommitHandle } from '@gitedit/render/dom';
 import { Icon } from '@gitedit/ui';
 import { useObservable, useServices } from '../../../services/context';
 import type { AppServices, PageView } from '../../../services/types';
+import { stripDocsRoot } from '../../../services/format';
 import type { PageModeViewProps } from '../../../shell/pageModes';
 import { Rendered } from '../../../components/Rendered';
 import type { SharedEditor } from '../edit/sharedEditor';
@@ -13,7 +14,7 @@ import '../edit/edit.css';
 import './source.css';
 
 /**
- * Source mode body (Source.md §2.4-2.5; FR-EDIT-01 Source + split preview, FR-EDIT-02, FR-EDIT-03, FR-EDIT-16): the
+ * Source mode body (FR-EDIT-01 Source + split preview, FR-EDIT-02, FR-EDIT-03, FR-EDIT-16): the
  * Markdown source in CodeMirror (the shared editor in Source mode: line numbers, active line, monochrome tokens, soft
  * wrap in the view only) under a 32px file bar ("guides/deploy.md … Line wrap: preserve"), and, with Split on, the
  * live compact preview (markdown worker, `variant: 'preview'`) whose scroll follows the source by canonical offsets
@@ -27,7 +28,7 @@ export function SourceView(props: PageModeViewProps) {
   const config = useObservable(services.workspace.config);
   const docsRoot = config?.docsRoot ?? services.repositories.current.get()?.docsRoot ?? '';
   const path = props.page.path;
-  const displayPath = docsRoot && path.startsWith(`${docsRoot}/`) ? path.slice(docsRoot.length + 1) : path;
+  const displayPath = stripDocsRoot(path, docsRoot);
   const wrap = config?.markdown.lineWrap ?? 'preserve';
   return (
     <div className={`ge-pagesource${props.split ? ' is-split' : ''}`} data-testid="page-source-view">

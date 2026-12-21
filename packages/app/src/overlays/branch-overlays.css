@@ -1,7 +1,6 @@
 /*
- * Branch menu (design-specs/Branch.md §2-3) and Branch picker (design-specs/BranchPicker.md §2-3). Surfaces, menu
- * items, rows, the search field, chips and key hints come from @gitedit/ui; this file only lays them out at the board
- * values. Tokens only.
+ * Branch menu and Branch picker. Surfaces, menu items, rows, the search field, chips and key hints come from
+ * @gitedit/ui; this file only lays them out at the board values. Tokens only.
  */
 
 /* ---------------------------------------------------------------- Branch menu */
@@ -40,6 +39,7 @@
   max-height: calc(100vh - 110px - 16px - 56px - 50px - 64px);
   min-height: 120px;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   padding: 0 8px 8px;
   border-top: 1px solid var(--ge-border-hairline);
   outline: none;

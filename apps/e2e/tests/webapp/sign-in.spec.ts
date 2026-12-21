@@ -3,7 +3,7 @@ import { watchProblems } from './problems';
 import { APPROVE_DEVICE_PATH, FAKE_USER_CODE } from './git-host.setup';
 
 /**
- * The sign-in gate (F56, D-60; WebSignIn board): a private repository asks for a sign-in; GitHub's sign-in by code runs
+ * The sign-in gate (D-60; WebSignIn board): a private repository asks for a sign-in; GitHub's sign-in by code runs
  * in the repo worker through the relay (here against the fake GitHub on the local git host, `git-host.setup.ts`), and
  * then the private repository opens. Under the enforced CSP; fails on a violation or an uncaught error.
  */

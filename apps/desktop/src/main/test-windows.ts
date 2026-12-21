@@ -7,7 +7,7 @@ import type { BrowserWindowConstructorOptions } from 'electron';
  * They still count as visible to Chromium (its native occlusion tracking is off, nothing is throttled), so pages
  * render, animate and take screenshots as on screen. Packaged builds ignore it.
  */
-export const TEST_HIDDEN_WINDOWS_ENV = 'GITEDIT_TEST_HIDDEN_WINDOWS';
+const TEST_HIDDEN_WINDOWS_ENV = 'GITEDIT_TEST_HIDDEN_WINDOWS';
 
 export function testWindowsHidden(o: { readonly packaged: boolean; readonly env: NodeJS.ProcessEnv }): boolean {
   return !o.packaged && o.env[TEST_HIDDEN_WINDOWS_ENV] === '1';

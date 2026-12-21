@@ -1,5 +1,5 @@
-// Where the pinned, pruned draw.io webapp lives and how it gets there (D-17, IMPLEMENTATION 3.9 "Bundling and
-// updates"). Plain Node (no TypeScript) so build scripts can import it before anything is compiled.
+// Where the pinned, pruned draw.io webapp lives and how it gets there (D-17). Plain Node (no TypeScript)
+// so build scripts can import it before anything is compiled.
 //
 // - `packages/drawio/drawio.json` pins the release (tag + commit) and records the manifest of the pruned files
 //   (count, bytes, one SHA-256 over every path and file hash). The webapp itself is never committed.
@@ -38,7 +38,7 @@ export const FETCH_COMMAND = 'pnpm --filter @gitedit/drawio run fetch';
 export const overlayDir = join(pkgRoot, 'webapp');
 
 /**
- * Prune rules (IMPLEMENTATION 3.9 "What gets pruned"): nothing here is loaded by the embedded editor. Paths are
+ * Prune rules: nothing here is loaded by the embedded editor. Paths are
  * relative to `src/main/webapp`, POSIX separators.
  */
 export const PRUNE = [

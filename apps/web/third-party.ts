@@ -5,8 +5,8 @@ import { fileURLToPath } from 'node:url';
 import type { Plugin } from 'vite';
 import { mitNotice, thirdPartyNotices } from '../../scripts/lib/third-party.mjs';
 
-/** Where the web app serves its licence texts (F58): `/licenses/THIRD-PARTY-NOTICES.txt`, `/licenses/LICENSE.txt`… */
-export const LICENSES_DIR = 'licenses';
+/** Where the web app serves its licence texts: `/licenses/THIRD-PARTY-NOTICES.txt`, `/licenses/LICENSE.txt`… */
+const LICENSES_DIR = 'licenses';
 export const NOTICES_PATH = `/${LICENSES_DIR}/THIRD-PARTY-NOTICES.txt`;
 
 const here = (path: string) => fileURLToPath(new URL(path, import.meta.url));
@@ -28,7 +28,7 @@ export function workerModulesPlugin(): Plugin {
 }
 
 /**
- * Writes the licence texts the web app serves (F58), as the desktop app ships them in `resources/licenses`:
+ * Writes the licence texts the web app serves, as the desktop app ships them in `resources/licenses`:
  * `THIRD-PARTY-NOTICES.txt` (every third-party package of the page's and the workers' bundles with its licence files,
  * from `scripts/lib/third-party.mjs`, then the Rust crates and the Rust standard library inside the TLS client's WebAssembly), GitEdit.md's own
  * `LICENSE.txt` (AGPL-3.0-only), `ATTRIBUTION.txt` (icons copied from other projects) and `dictionary-en.txt` (the

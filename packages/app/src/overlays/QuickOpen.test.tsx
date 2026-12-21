@@ -9,8 +9,8 @@ import { parseLocation } from '../router';
 import { QuickOpen } from './QuickOpen';
 
 // ---------------------------------------------------------------------------------------------------------------------
-// The QuickOpen board's script with the board's own fixtures (QuickOpen.md §4.2, §8), so the overlay is checked
-// against the scripted result table (§4.3) independently of the mock repository's page order.
+// The QuickOpen board's script with the board's own fixtures, so the overlay is checked
+// against the scripted result table independently of the mock repository's page order.
 // ---------------------------------------------------------------------------------------------------------------------
 const PAGES: readonly (readonly [title: string, path: string])[] = [
   ['Platform docs', 'README.md'],
@@ -117,7 +117,7 @@ beforeEach(() => {
 });
 afterEach(() => cleanup());
 
-describe('QuickOpen: the scripted search table (QuickOpen.md §4.3)', () => {
+describe('QuickOpen: the scripted search table', () => {
   it('shows recent pages for the empty query', async () => {
     const { input } = renderQuickOpen(withBoardSearch(createMockServices({ startWithRepository: true })));
     await screen.findByText('4 results');

@@ -4,7 +4,7 @@ import { stemEnglish, stemGerman } from '../src/stem';
 import { foldKey } from '../src/tokenize';
 import { ENGLISH_SAMPLE, GERMAN_SAMPLE } from './snowball-samples';
 
-/** F36 (FR-SRCH-01): the Snowball stemmers and the typo distance behind word forms and typo tolerance. */
+/** FR-SRCH-01: the Snowball stemmers and the typo distance behind word forms and typo tolerance. */
 
 const pairs = (sample: string) =>
   sample

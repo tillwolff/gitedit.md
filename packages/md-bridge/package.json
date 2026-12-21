@@ -18,7 +18,6 @@
     "@gitedit/text": "workspace:*",
     "@types/mdast": "^4.0.4",
     "@types/unist": "^3.0.3",
-    "diff": "^9.0.0",
     "prosemirror-model": "^1.25.12",
     "prosemirror-state": "^1.4.4",
     "prosemirror-transform": "^1.12.2"

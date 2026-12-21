@@ -126,7 +126,7 @@ describe('checkSignedCopy', () => {
   });
 });
 
-describe('signatureProblem (pnpm ship publishes only signed Windows installers, T34)', () => {
+describe('signatureProblem (pnpm ship publishes only signed Windows installers)', () => {
   it('accepts an installer signed by the publisher with a timestamp, in either form', () => {
     expect(signatureProblem(sign(program(), authenticodeTable()))).toBeNull();
     expect(signatureProblem(sign(program('pe32+'), authenticodeTable({ timestamp: COUNTERSIGNATURE_OID })))).toBeNull();

@@ -317,6 +317,23 @@ describe('chat context (FR-AI-21, FR-AI-30, FR-AI-44)', () => {
     expect(extra).not.toContain('FIRST EXAMPLE BODY');
   });
 
+  it('offers and sends no sections of a page too complex for the Markdown parser, without parsing it here (#186)', async () => {
+    const s = open();
+    await ready(s);
+    s.ai.reportScreen({ screen: 'page', page: { path: DEPLOY, title: 'Deploy to production', mode: 'edit' } });
+    await tick();
+    const section = (await s.ai.mentionCandidates('pipeline', { trigger: '#' })).find((c) => c.kind === 'section')!;
+    const { label: _l, detail: _d, ...mention } = section;
+    s.mock.simulateExternalChange(DEPLOY, `# Deploy\n\n## Pipeline\n\n${'>'.repeat(200)} Deep.\n`);
+    await tick();
+    expect((await s.ai.mentionCandidates('pipeline', { trigger: '#' })).filter((c) => c.kind === 'section')).toEqual([]);
+    s.ai.send('Explain #Pipeline', { mentions: [mention] });
+    await settle(s);
+    const extra = sentBlocks(s).find((b) => b.startsWith('<added-context>'))!;
+    expect(extra).toContain(`- #Pipeline: not sent. ${DEPLOY} is too long or too complex to read as Markdown.`);
+    expect(extra).not.toContain('Deep.');
+  });
+
   it('sends the chosen one of sections with the same heading after another of them was added or removed above it', async () => {
     const s = open();
     await ready(s);

@@ -21,7 +21,7 @@ import { createMemoryHost, REPO_ID, type MemoryHost } from './harness';
 import { bundledEnglish, vendorDictionary } from './dictionaries';
 import { mockGrammarLints } from '../../src/services/mock/data/grammar';
 
-// The two parsers of the checks files are watched (and work as they are), to see when the worker parses again (R3-9).
+// The two parsers of the checks files are watched (and work as they are), to see when the worker parses again.
 vi.mock('@gitedit/checks', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@gitedit/checks')>();
   return { ...actual, parseChecksConfig: vi.fn(actual.parseChecksConfig), parseWordList: vi.fn(actual.parseWordList) };
@@ -206,7 +206,7 @@ describe('checks worker: a run over several pages (FR-CHECK-01, 10, 12..15)', ()
     expect(of(third, 'docs/de/einleitung.md', 'spelling/misspelled')).toEqual([]);
   });
 
-  it('parses checks.json and dictionary.txt again only when one of them changed (R3-9)', async () => {
+  it('parses checks.json and dictionary.txt again only when one of them changed', async () => {
     const s = await setup();
     const parses = () => [vi.mocked(parseChecksConfig).mock.calls.length, vi.mocked(parseWordList).mock.calls.length];
     const before = parses();
@@ -227,13 +227,13 @@ describe('checks worker: a run over several pages (FR-CHECK-01, 10, 12..15)', ()
     expect(words(of(third, 'docs/guide.md', 'spelling/misspelled'))).toEqual(['recieve', 'Acmeflow']);
   });
 
-  it('does not read a checks file of more than a megabyte, and says which one (R3-9)', async () => {
+  it('does not read a checks file of more than a megabyte, and says which one', async () => {
     const filler = (bytes: number) => `# ${'x'.repeat(bytes - 3)}\n`;
     const words1Mb = `Acmeflow\n${filler(MAX_CHECKS_FILE_BYTES - 'Acmeflow\n'.length)}`;
     expect(new TextEncoder().encode(words1Mb).length).toBe(MAX_CHECKS_FILE_BYTES);
     const s = await setup({ ...DOCS, '.gitedit/dictionary.txt': words1Mb });
-    // What the host is asked for: both files in one read, and no more of either than a megabyte and one byte (P9 of the
-    // review of the round 3 fixes: without the limit the whole of a file of any size crossed to the worker).
+    // What the host is asked for: both files in one read, and no more of either than a megabyte and one byte
+    // (without the limit the whole of a file of any size crossed to the worker).
     const asked: { paths: readonly string[]; maxBytes: number | undefined }[] = [];
     const readMany = s.host.api.fsReadMany;
     s.host.api.fsReadMany = async (repoId, paths, ro) => {

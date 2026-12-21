@@ -1,7 +1,7 @@
 import { GitEditError } from '@gitedit/platform';
 
 /**
- * Text edits in canonical UTF-16 offsets (IMPLEMENTATION 2.5). A **batch** is a list of {@link TextEdit}s that
+ * Text edits in canonical UTF-16 offsets. A **batch** is a list of {@link TextEdit}s that
  * all refer to the *same* original text (like a CodeMirror `ChangeSet`, not a sequence of steps).
  *
  * Invariants of a normalized batch: sorted by `from`, non-overlapping (`a.to <= b.from`), no no-op edits.
@@ -237,9 +237,12 @@ export function diffToEdit(oldText: string, newText: string): TextEdit[] {
   return [{ from: start, to: endOld, insert: newText.slice(start, endNew) }];
 }
 
-function isHighSurrogate(c: number): boolean {
+/** `true` for a UTF-16 code unit that starts a surrogate pair (U+D800 to U+DBFF). */
+export function isHighSurrogate(c: number): boolean {
   return c >= 0xd800 && c <= 0xdbff;
 }
-function isLowSurrogate(c: number): boolean {
+
+/** `true` for a UTF-16 code unit that ends a surrogate pair (U+DC00 to U+DFFF). */
+export function isLowSurrogate(c: number): boolean {
   return c >= 0xdc00 && c <= 0xdfff;
 }

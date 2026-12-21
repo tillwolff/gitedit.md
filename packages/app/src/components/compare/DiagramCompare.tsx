@@ -22,7 +22,7 @@ export type DiagramPictureState =
   | { readonly status: 'error'; readonly message: string };
 
 /** The file on disk now: its image (or rendered first page), its blob and XML; `null` when the file does not exist. */
-export interface DiskPicture {
+interface DiskPicture {
   readonly url: string;
   readonly oid: string;
   readonly xml: string;

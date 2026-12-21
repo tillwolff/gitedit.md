@@ -1,8 +1,9 @@
 import { GitEditError, isGitEditError, toRelPath, type FsCaps, type RelPath, type WatchEvent } from '@gitedit/platform';
 import type { OpfsDirectoryHandle, OpfsFileHandle } from './opfs';
+import { domName, done, request } from './idb-util';
 
 /**
- * The local folder mode (the web plan, "Local folder mode": experimental, Chromium browsers only; F59): a folder of the
+ * The local folder mode (experimental, Chromium browsers only): a folder of the
  * user's own computer, picked with the File System Access API (`showDirectoryPicker`), opened as a repository in place
  * of one in the browser's own storage. Its handle is the same `FileSystemDirectoryHandle` as an OPFS folder's, so
  * `createOpfsFileSystem(handle, { caps: LOCAL_FOLDER_CAPS })` is its PAL file system; what differs is here:
@@ -52,8 +53,6 @@ export interface PickerHost {
 export function localFoldersSupported(host: PickerHost | undefined = globalThis as PickerHost): boolean {
   return typeof host?.showDirectoryPicker === 'function';
 }
-
-const domName = (e: unknown): string => (typeof e === 'object' && e !== null && 'name' in e ? String((e as { name: unknown }).name) : '');
 
 /**
  * Shows the browser's folder picker. `null` when the user closed it. `UNSUPPORTED` in browsers without it,
@@ -110,26 +109,11 @@ export interface LocalFolderStore {
 }
 
 /** Its own database, so the app data's schema never has to change for it. */
-export const LOCAL_FOLDERS_DB = 'gitedit-local-folders';
+const LOCAL_FOLDERS_DB = 'gitedit-local-folders';
 const FOLDERS = 'folders';
 
 /** A folder id: 16 lower-case hex digits. */
 export const isLocalFolderId = (id: unknown): id is string => typeof id === 'string' && /^[0-9a-f]{16}$/.test(id);
-
-function request<T>(r: IDBRequest<T>): Promise<T> {
-  return new Promise((resolve, reject) => {
-    r.onsuccess = () => resolve(r.result);
-    r.onerror = () => reject(r.error);
-  });
-}
-
-function done(tx: IDBTransaction): Promise<void> {
-  return new Promise((resolve, reject) => {
-    tx.oncomplete = () => resolve();
-    tx.onabort = () => reject(tx.error ?? new DOMException('The transaction was aborted.', 'AbortError'));
-    tx.onerror = () => reject(tx.error);
-  });
-}
 
 const storeError = (e: unknown, what: string) =>
   isGitEditError(e) ? e : new GitEditError('IO_ERROR', `Could not ${what}: the browser's storage did not answer.`, { cause: e, retryable: true });

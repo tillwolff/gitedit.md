@@ -9,7 +9,7 @@ import { checkGlossary, checkRepeatedWords, checkSpelling } from './spelling';
 import { checkStructure } from './structure';
 
 /**
- * The rule catalogue and the rule modules, one per category (CONTRACTS 3.2). `RULES` is the single list of rule
+ * The rule catalogue and the rule modules, one per category. `RULES` is the single list of rule
  * ids; every module checks `pc.enabled(rule)` before doing work, so rules that are off cost nothing.
  */
 export { RULES } from './catalogue';

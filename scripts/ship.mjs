@@ -25,7 +25,7 @@
 //      --version, or the next beta (`pnpm release:version beta`). Neither may be older than the channel's newest
 //      published version. Production ships from `stable`, the beta from `beta`, both from a clean working tree (D-41,
 //      D-47; the Release and Beta release workflows pass --any-branch). Windows installers are published only signed
-//      by the publisher (D-52, T34; installed apps refuse any other update): the ones of --from must be, and on Windows
+//      by the publisher (D-52; installed apps refuse any other update): the ones of --from must be, and on Windows
 //      a run without --from is refused, since it would publish the installer it builds, unsigned (sign between
 //      --build-only and --from, docs/RELEASING.md "Releasing from a machine"). A dry run only warns.
 //   2. Checks: every suite of `pnpm test:all` (scripts/lib/tests.mjs: format, typecheck, lint, Vitest, Playwright e2e
@@ -115,7 +115,7 @@ const VERSIONS_FILES = { production: 'nginx/versions.json', beta: 'nginx/beta-ve
 const USAGE =
   'pnpm ship --channel production|beta [--dry-run] [--skip-checks] [--allow-dirty] [--any-branch] [--version <v>] [--build-only --out <dir> | --from <dir> | --website-only] [--no-tag] (or pnpm ship:production, pnpm ship:beta)';
 
-/** How to publish signed Windows installers from a machine (D-52, T34). */
+/** How to publish signed Windows installers from a machine (D-52). */
 const SIGN_FIRST =
   'Installed apps refuse an update that is not signed by the publisher: build with --build-only --out <dir>, sign the installers with ' +
   'pnpm sign:release --try, then publish them with --from <dir> (docs/RELEASING.md "Releasing from a machine").';
@@ -378,7 +378,7 @@ async function main() {
     problems.push('The working tree has uncommitted changes: a release ships a commit. Commit them (or pass --allow-dirty).');
   if (state.dirty && values['allow-dirty'])
     console.log('[ship] warning: the working tree has uncommitted changes; they are deployed as they are and nothing is tagged.');
-  // Installed apps refuse an update that is not signed by the publisher (D-52, T34).
+  // Installed apps refuse an update that is not signed by the publisher (D-52).
   const unsignedProblems = built ? await installerSignatureProblems(built.installers) : [];
   if (!built && process.platform === 'win32') unsignedProblems.push('Without --from, pnpm ship would publish the Windows installer it builds unsigned.');
   if (unsignedProblems.length > 0) problems.push(...unsignedProblems.slice(0, -1), `${unsignedProblems.at(-1)} ${SIGN_FIRST}`);

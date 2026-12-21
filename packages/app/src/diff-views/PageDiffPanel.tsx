@@ -25,7 +25,7 @@ import { FileCompare } from '../files/FileCompare';
 import './diff-views.css';
 
 /**
- * The main area of Changes and Compare (Changes.md §2.2, Compare.md §2.2): header (title, path, chip, counts, Diff
+ * The main area of Changes and Compare: header (title, path, chip, counts, Diff
  * view / Diff layout segmented controls, Ignore whitespace (Source only), Collapse unchanged, `1 of 3`, previous/next
  * change), the split column labels and the diff body.
  *
@@ -347,7 +347,7 @@ function ColumnLabel({ side, variant, now }: { readonly side: PageDiffView['left
 }
 
 /** `guides/deploy.md`, or `guides/setup.md → guides/local-development.md` for renames (FR-DIFF-12). */
-export function displayPathOf(diff: Pick<PageDiffView, 'path' | 'displayPath' | 'oldPath'>): string {
+function displayPathOf(diff: Pick<PageDiffView, 'path' | 'displayPath' | 'oldPath'>): string {
   if (!diff.oldPath || diff.oldPath === diff.path || diff.displayPath.includes('→')) return diff.displayPath;
   const prefix = diff.path.endsWith(diff.displayPath) ? diff.path.slice(0, diff.path.length - diff.displayPath.length) : '';
   const old = prefix && diff.oldPath.startsWith(prefix) ? diff.oldPath.slice(prefix.length) : diff.oldPath;

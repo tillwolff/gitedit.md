@@ -5,10 +5,10 @@ import type { ShapeIndexEntry } from '../shapes';
 import { DrawioClient, drawioRequestTimeoutMs } from './client';
 
 /**
- * The hidden draw.io **render instance** (IMPLEMENTATION 3.9 "Lifecycle", FR-DIO-06, FR-DIO-10): turns diagram XML
+ * The hidden draw.io **render instance** (FR-DIO-06, FR-DIO-10): turns diagram XML
  * into images without showing an editor. Reusable for anything that needs a picture of a diagram that is not stored
  * as an image: plain `.drawio` files in pages and the diagram viewer, side-by-side previews of recovery drafts
- * against the disk version (D-28), and the visual diagram diff later.
+ * against the disk version (D-28), and visual diagram comparisons.
  *
  * - One {@link DrawioClient} in an offscreen, `aria-hidden`, inert container (laid out at 1024×768 so draw.io never
  *   measures 0×0). It is the same sandboxed webapp as the editor, with its CSP, so rendering never reaches the network
@@ -122,7 +122,7 @@ export interface DrawioPngRender {
   readonly xml: string;
   /**
    * draw.io drew the image smaller than asked: it was over the browser's canvas limit (64 megapixels, or 16,384 px per
-   * side) and draw.io lowered the scale without a word (B6). Only `true` is set.
+   * side) and draw.io lowered the scale without a word. Only `true` is set.
    */
   readonly downscaled?: true;
 }

@@ -27,6 +27,18 @@ export interface PanelResizerProps {
   readonly panel: (handle: HTMLElement) => Element | null;
   /** The custom property on `<html>` that sizes the panel while dragging (`--ge-tree-width`). */
   readonly cssVar: string;
+  /**
+   * Rendered px per stored px (default 1): the page column stores its width at 100 % text size and shows it that much
+   * wider (`--ge-content-zoom`). Widths, the room and the keys' steps are in stored px.
+   */
+  readonly scale?: (handle: HTMLElement) => number;
+  /** The panel is centred (the page column): both its edges move, so a drag changes its width by twice the pointer's move. */
+  readonly centered?: boolean;
+  /**
+   * The second divider of a centred panel, on the edge across from the first: it can be dragged, but is out of the tab
+   * order and hidden from assistive technology, which use the first one.
+   */
+  readonly mirror?: boolean;
   /** Stores a new width (when a drag ends, on a key, on a double-click). */
   readonly onChange: (px: number) => void;
   readonly className: string;
@@ -39,8 +51,8 @@ export interface PanelResizerProps {
  * `<html>` changes, so nothing re-renders; the width is stored when the drag ends (the pointer let go or its capture
  * lost, or the divider gone, as when the chat closes mid-drag) and `AppearanceSync` applies it from
  * there. A width stored in a wider window shows narrower when the room is less ({@link PanelResizerProps.room}): the
- * separator reports and steps from the width shown, and its maximum is the room. Used by the left panel (`AppShell`)
- * and the chat (`ChatPanel`).
+ * separator reports and steps from the width shown, and its maximum is the room. Used by the left panel (`AppShell`),
+ * the chat (`ChatPanel`) and the page column in Read and Edit (`ContentWidthResizers`).
  */
 export function PanelResizer(p: PanelResizerProps) {
   const ref = useRef<HTMLDivElement>(null);
@@ -89,12 +101,14 @@ export function PanelResizer(p: PanelResizerProps) {
     const handle = e.currentTarget;
     const root = document.documentElement;
     const startX = e.clientX;
-    const startWidth = p.panel(handle)?.getBoundingClientRect().width || Math.min(p.width, limitOf(p.room(handle)));
+    const scale = p.scale?.(handle) || 1;
+    const perPx = (p.centered ? 2 : 1) / scale;
+    const startWidth = (p.panel(handle)?.getBoundingClientRect().width ?? 0) / scale || Math.min(p.width, limitOf(p.room(handle)));
     let next = p.width;
     handle.setPointerCapture?.(e.pointerId);
     setDragging(true);
     const onMove = (ev: PointerEvent) => {
-      next = fit(startWidth + (ev.clientX - startX) * toward, handle);
+      next = fit(startWidth + (ev.clientX - startX) * toward * perPx, handle);
       root.style.setProperty(p.cssVar, `${next}px`);
     };
     const onEnd = () => {
@@ -140,7 +154,8 @@ export function PanelResizer(p: PanelResizerProps) {
       aria-valuemin={p.min}
       aria-valuemax={limit}
       aria-valuenow={shown}
-      tabIndex={0}
+      aria-hidden={p.mirror || undefined}
+      tabIndex={p.mirror ? -1 : 0}
       data-testid={p.testId}
       onPointerDown={onPointerDown}
       onKeyDown={onKeyDown}

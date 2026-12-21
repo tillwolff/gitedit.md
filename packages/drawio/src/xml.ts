@@ -1,7 +1,7 @@
 import { GitEditError } from '@gitedit/platform';
 
 /**
- * A small XML reader and printer for draw.io's `mxfile` documents (IMPLEMENTATION 3.9 "Deterministic output"). It
+ * A small XML reader and printer for draw.io's `mxfile` documents. It
  * runs in workers and Node, where there is no `DOMParser`, and records source offsets so the normalizer can splice
  * unchanged pages back verbatim. Supported: elements, attributes, text, CDATA, comments, processing instructions and a
  * DOCTYPE (the last three are skipped). Not supported: entity declarations beyond the five XML entities and character
@@ -198,7 +198,7 @@ export function serializeXml(el: XmlElement): string {
 /**
  * Pretty prints an element the way draw.io desktop writes `.drawio` files: two-space indentation, one element per
  * line, `" />"` for empty elements, elements with text keep it inline. `verbatim` returns source text to splice in
- * for an element instead of printing it (unchanged pages, IMPLEMENTATION 3.9 rule 3).
+ * for an element instead of printing it (unchanged pages).
  */
 export function prettyXml(el: XmlElement, o: { indent?: string; verbatim?: (el: XmlElement) => string | null } = {}): string {
   const out: string[] = [];

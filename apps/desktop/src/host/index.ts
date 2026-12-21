@@ -1,5 +1,5 @@
 /**
- * Host utilityProcess (IMPLEMENTATION 2.3: fs, @parcel/watcher, git child processes + askpass bridge). Owner:
+ * Host utilityProcess (fs, @parcel/watcher, git child processes + askpass bridge). Owner:
  * desktop (wiring) + platform-node (PAL) + git (CLI driver). Thin I/O only; domain logic lives in the workers.
  *
  * Main sends `{ type: 'gitedit:connect', purpose, windowId }` with a MessagePortMain for every renderer/worker

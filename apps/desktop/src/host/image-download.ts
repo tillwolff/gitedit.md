@@ -1,9 +1,9 @@
-import { lookup } from 'node:dns/promises';
 import { GitEditError, isGitEditError } from '@gitedit/platform';
-import { addressLiteral, isLocalhostName, isPublicAddress } from './link-address';
+import { addressLiteral, isLocalhostName, isPublicAddress, lookupAddresses } from './link-address';
+import { headerValue } from './net-transport';
 
 /**
- * "Download into repo" for an image a page shows by web address (F15, FR-ASSET-01, FR-AI-13): the host fetches the
+ * "Download into repo" for an image a page shows by web address (FR-ASSET-01, FR-AI-13): the host fetches the
  * image once, for the renderer to store as an asset of the page (`workspace.plan({ kind: 'insertAsset' })`).
  *
  * - Only `http(s)` addresses without user info, on public internet addresses: like the external link check
@@ -16,11 +16,11 @@ import { addressLiteral, isLocalhostName, isPublicAddress } from './link-address
  *   ICO) of at most {@link MAX_IMAGE_BYTES}. The whole download may take {@link IMAGE_DOWNLOAD_TIMEOUT_MS}; the
  *   caller's signal cancels it earlier.
  */
-export const MAX_IMAGE_BYTES = 25 * 1024 * 1024;
-export const MAX_IMAGE_REDIRECTS = 10;
-export const IMAGE_DOWNLOAD_TIMEOUT_MS = 60_000;
+const MAX_IMAGE_BYTES = 25 * 1024 * 1024;
+const MAX_IMAGE_REDIRECTS = 10;
+const IMAGE_DOWNLOAD_TIMEOUT_MS = 60_000;
 
-export interface DownloadedImage {
+interface DownloadedImage {
   readonly bytes: Uint8Array;
   /** From the bytes: `image/png`, `image/jpeg`, `image/gif`, `image/webp`, `image/avif`, `image/svg+xml`, `image/bmp`, `image/x-icon`. */
   readonly mime: string;
@@ -46,7 +46,7 @@ export interface ImageTransport {
   isOnline?(): boolean;
 }
 
-export interface ImageDownloaderOptions {
+interface ImageDownloaderOptions {
   readonly transport: ImageTransport;
   /** e2e only: origins on this computer the download may reach (the tests' local server). */
   readonly allowPrivateOrigins?: readonly string[];
@@ -136,10 +136,6 @@ function httpUrl(value: string): URL | null {
   } catch {
     return null;
   }
-}
-
-async function lookupAddresses(hostname: string): Promise<readonly string[]> {
-  return (await lookup(hostname, { all: true, verbatim: true })).map((a) => a.address);
 }
 
 /** `p`, or a rejection as soon as `signal` aborts (for calls that do not listen to it). */
@@ -242,7 +238,7 @@ export function createImageDownloader(o: ImageDownloaderOptions): (url: string, 
 }
 
 /** Reads a body stream into one array; rejects `INVALID_ARGUMENT` past `maxBytes`. */
-export async function readLimited(chunks: AsyncIterable<Uint8Array>, maxBytes: number, onTooLarge: () => void = () => {}): Promise<Uint8Array> {
+async function readLimited(chunks: AsyncIterable<Uint8Array>, maxBytes: number, onTooLarge: () => void = () => {}): Promise<Uint8Array> {
   const parts: Uint8Array[] = [];
   let size = 0;
   for await (const chunk of chunks) {
@@ -324,7 +320,7 @@ export interface ImageNetLike {
   resolveHost?(host: string): Promise<{ readonly endpoints: readonly { readonly address: string }[] }>;
 }
 
-export interface ImageNetResponseLike {
+interface ImageNetResponseLike {
   readonly statusCode: number;
   readonly headers: Record<string, string | string[]>;
   on(event: 'data', listener: (chunk: Uint8Array) => void): unknown;
@@ -413,9 +409,4 @@ export function createNetImageTransport(net: ImageNetLike): ImageTransport {
         }
       : {}),
   };
-}
-
-function headerValue(v: string | string[] | undefined): string | null {
-  if (v === undefined) return null;
-  return Array.isArray(v) ? (v[0] ?? null) : v;
 }

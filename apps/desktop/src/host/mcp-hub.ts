@@ -3,6 +3,7 @@ import { chmod, mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { createServer, type Server, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import type { McpEventWire, McpRequestWire, McpResponseWire, McpWindowStateWire } from '@gitedit/platform-electron';
 import {
   endpointFile,
   lineReader,
@@ -43,39 +44,14 @@ import {
  * approval again, and `runTool` checks the access level and the scope of every path.
  */
 
-/** What a window offers (its AI service's `McpWindowState`; `approvals` are the allowed client names). */
-export interface HubWindowState {
-  readonly repository: { readonly name: string; readonly absPath: string; readonly docsRoots: readonly string[] };
-  readonly access: 'off' | 'read' | 'edit';
-  readonly wholeRepository: boolean;
-  readonly approvals: readonly string[];
-}
+// The window's side of the hub speaks the host API's MCP wire types (its AI service's `McpWindowState`, `McpRequest`,
+// `McpResponse` with image blocks as `mediaType` + `data`, and `McpBackendEvent`).
+type HubWindowState = McpWindowStateWire;
+export type HubRequest = McpRequestWire;
+type HubResponse = McpResponseWire;
+export type HubWindowEvent = McpEventWire;
 
-/** A request for one window (its AI service's `McpRequest`). */
-export type HubRequest =
-  | { readonly kind: 'tool'; readonly client: string; readonly name: string; readonly input: Readonly<Record<string, unknown>> }
-  | { readonly kind: 'resources'; readonly client: string }
-  | { readonly kind: 'resource'; readonly client: string; readonly path: string };
-
-/** The window's answer (its AI service's `McpResponse`, image blocks as `mediaType` + `data`). */
-export type HubResponse =
-  | {
-      readonly kind: 'tool';
-      readonly content: readonly (
-        | { readonly type: 'text'; readonly text: string }
-        | { readonly type: 'image'; readonly mediaType: string; readonly data: string }
-      )[];
-      readonly isError: boolean;
-    }
-  | { readonly kind: 'resources'; readonly resources: readonly { readonly path: string; readonly title: string; readonly description: string | null }[] }
-  | { readonly kind: 'resource'; readonly path: string; readonly text: string };
-
-export type HubWindowEvent =
-  | { readonly type: 'clients'; readonly clients: readonly { readonly name: string; readonly since: string }[] }
-  | { readonly type: 'approval-request'; readonly id: string; readonly client: string }
-  | { readonly type: 'approval-cancelled'; readonly id: string };
-
-export interface McpHubOptions {
+interface McpHubOptions {
   readonly userDataDir: string;
   readonly appVersion: string;
   /** Sends an event to a window connection. */

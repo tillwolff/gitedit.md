@@ -1,6 +1,7 @@
 import type { RelPath } from '@gitedit/platform';
 import type { DefinitionRef, HeadingRef, LinkRef, SourceMap } from '@gitedit/markdown';
 import type { Backlink, BrokenLink, LinkIndex, LinkTarget } from '../links';
+import { isMarkdownFile } from '../core/paths';
 import { anchorMatches, hrefOfRaw, targetPathOfRaw } from './href';
 import { resolveHrefImpl, type ExistsAnswer } from './resolve';
 
@@ -60,7 +61,6 @@ interface FileEntry {
 
 const under = (p: RelPath, prefix: RelPath) => prefix === '' || p === prefix || p.startsWith(`${prefix}/`);
 const parentOf = (p: RelPath) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
-const isMarkdown = (p: RelPath) => /\.(md|markdown)$/i.test(p);
 
 function definitionLink(d: DefinitionRef, image: boolean): LinkRef {
   return {
@@ -79,7 +79,7 @@ function definitionLink(d: DefinitionRef, image: boolean): LinkRef {
 }
 
 /** Extracts the indexed destinations of one file's source map. */
-export function indexedLinksOf(path: RelPath, map: SourceMap): IndexedLink[] {
+function indexedLinksOf(path: RelPath, map: SourceMap): IndexedLink[] {
   const out: IndexedLink[] = [];
   for (const l of map.links) {
     if (l.dest === null || l.destRange === null || l.kind === 'autolink' || l.kind === 'literal') continue;
@@ -155,7 +155,7 @@ export function createLinkIndexImpl(options: LinkIndexOptions = {}): WritableLin
     const twin = t.lower.get(p.toLowerCase());
     if (twin) return twin.dir ? { caseMismatch: twin.path, dir: true } : { caseMismatch: twin.path };
     // Unknown files: optimistic until the file list is known (pages: until the cold index is complete).
-    if (files === null && (!isMarkdown(p) || !complete)) return true;
+    if (files === null && (!isMarkdownFile(p) || !complete)) return true;
     return false;
   };
   const slugsOf = (page: RelPath): readonly string[] | undefined => {

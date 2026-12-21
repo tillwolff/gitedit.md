@@ -18,8 +18,8 @@ const here = dirname(fileURLToPath(import.meta.url));
 export const repoRoot = resolve(here, '../../../..');
 export const appDir = resolve(repoRoot, 'apps/desktop');
 const electronPath = createRequire(resolve(appDir, 'package.json'))('electron') as unknown as string;
-/** Screenshots for comparing with the design specs (`out/` is git-ignored). Override with GITEDIT_E2E_SHOTS. */
-export const shotDir = process.env['GITEDIT_E2E_SHOTS'] ?? resolve(here, '../../out/screens');
+/** Screenshots to compare by eye (`out/` is git-ignored). Override with GITEDIT_E2E_SHOTS. */
+const shotDir = process.env['GITEDIT_E2E_SHOTS'] ?? resolve(here, '../../out/screens');
 
 export const built = () => existsSync(resolve(appDir, 'dist/main/index.mjs'));
 export const NOT_BUILT = 'Build the desktop app first: pnpm --filter @gitedit/desktop build';

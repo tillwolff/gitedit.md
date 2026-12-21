@@ -67,7 +67,7 @@ import {
  * `PERMISSION_DENIED` (plan, usage or policy limit, or the program is not allowed to run), `RATE_LIMITED`, `TOO_LARGE`,
  * `NETWORK`, `CANCELLED`, `INTERNAL`.
  */
-export interface CopilotAdapterOptions {
+interface CopilotAdapterOptions {
   readonly installer: RuntimeInstaller;
   /** `<userData>/ai/copilot`: the runtime's home (`COPILOT_HOME`) with its login, session files and logs. */
   readonly home: string;
@@ -139,19 +139,19 @@ const LOGIN_POLL_MS = 1000;
  * telling anyone, so a turn would wait for events that never come; a ping that fails with a lost connection ends it
  * instead. A ping that is merely slow is never taken for a crash.
  */
-export const PING_MS = 5000;
+const PING_MS = 5000;
 /**
  * The quiet time after the last tool call of a response before `waiting` (D-42), when the response did not say which
  * calls it has or not all of them arrived (calls the runtime runs one after the other, a renamed tool). Normally
  * `waiting` comes at once: as soon as every call the response asked for has arrived.
  */
-export const SETTLE_MS = 500;
+const SETTLE_MS = 500;
 /**
  * How long host shutdown waits (D-42) for the runtime to abort its turns, delete its sessions and exit, before it ends
  * the process (as the SDK suggests for `forceStop`): a runtime that stopped answering must not keep the host from
  * exiting.
  */
-export const SHUTDOWN_MS = 3000;
+const SHUTDOWN_MS = 3000;
 /** Log files of earlier runtime starts that are kept (the runtime writes one per start). */
 const KEEP_LOGS = 10;
 const NOT_RUN = 'Not run: the user stopped the request.';
@@ -1487,7 +1487,7 @@ const TOO_LONG = /prompt is too long|context length|maximum context|context_leng
 const OFFLINE = /network|fetch failed|ECONN|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|getaddrinfo|socket hang up/i;
 
 /** A `session.error` → the chat's notice (D-42, Errors). */
-export function sessionError(d: ErrorData): GitEditError {
+function sessionError(d: ErrorData): GitEditError {
   const text = clean(d.message) || 'GitHub Copilot failed.';
   const details = { errorType: d.errorType, ...(d.errorCode ? { errorCode: d.errorCode } : {}), ...(d.url ? { url: d.url } : {}) };
   switch (d.errorType) {

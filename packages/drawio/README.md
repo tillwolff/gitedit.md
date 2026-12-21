@@ -1,6 +1,6 @@
 # @gitedit/drawio
 
-draw.io diagrams for GitEdit.md (D-17, D-27, IMPLEMENTATION 3.9): everything that is not UI, plus the iframe client
+draw.io diagrams for GitEdit.md (D-17, D-27): everything that is not UI, plus the iframe client
 and the bundled webapp.
 
 ## Responsibilities
@@ -25,7 +25,7 @@ in `packages/app`), the `gitedit-drawio://` protocol handler and CSP (`packages/
   entry in their `UPSTREAM_GAPS` is a file the pruning lost or a library draw.io broke) and, with a key, `--project=live-ai`
   (the diagram AI flows against a real model). The pinned draw.io's own libraries name four `azure2` icons with another
   letter case than their files (they show only where file names ignore case), and one `mscae` style misses its `;`.
-- Pruned per IMPLEMENTATION 3.9 (`PRUNE` in `scripts/webapp.mjs`). A manifest mismatch or a result over the size
+- Pruned of what GitEdit does not use (`PRUNE` in `scripts/webapp.mjs`). A manifest mismatch or a result over the size
   budget fails the build; after a deliberate bump run `pnpm --filter @gitedit/drawio run fetch --update-manifest` (`run`
   is required: `pnpm fetch` is a built-in pnpm command).
 - The clone is the commit's blobs byte for byte on every machine (`checkoutCommit` in `scripts/webapp.mjs`): every git

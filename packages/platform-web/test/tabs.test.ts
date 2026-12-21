@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { isTabMessage, openTabChannel, TAB_CHANNEL, type TabMessage } from '../src/channel';
-import { requestWriterLock, writerLockName, type LockManagerLike } from '../src/locks';
+import { requestWriterLock, writerLockName } from '../src/locks';
 import { ensurePersistentStorage } from '../src/storage';
 import { memoryBroadcast, memoryLocks } from '../src/testing';
 
@@ -81,7 +81,7 @@ describe('openTabChannel', () => {
     b.close();
   });
 
-  it('takes only working-tree paths from other tabs: any other batch becomes a rescan (F58 security review, S8)', () => {
+  it('takes only working-tree paths from other tabs: any other batch becomes a rescan', () => {
     const create = memoryBroadcast();
     const a = openTabChannel(create);
     const b = openTabChannel(create);

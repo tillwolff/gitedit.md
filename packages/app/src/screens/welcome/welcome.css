@@ -1,5 +1,5 @@
 /*
- * Welcome · recent repositories (design-specs/Welcome.md §2). Board: 1440 × 1024, header 64, content row 1040 wide
+ * Welcome · recent repositories. Board: 1440 × 1024, header 64, content row 1040 wide
  * (380 intro + 120 gap + 540 recent) starting 112px below the header. Narrow windows stack the two sections.
  * Black and white only; hover (not designed) uses the PageTree row hover `#F2F2F2`.
  */
@@ -10,6 +10,7 @@
   display: flex;
   flex-direction: column;
   overflow: auto;
+  scrollbar-gutter: stable;
   background: var(--ge-paper);
   color: var(--ge-ink);
   font-family: var(--ge-font-sans);
@@ -86,7 +87,7 @@
 .ge-start__actions .ge-button {
   width: 100%;
 }
-/* "for push and PRs" is Geist 12px, unlike the mono "HTTPS or SSH" (Welcome.md §2) */
+/* "for push and PRs" is Geist 12px, unlike the mono "HTTPS or SSH" */
 .ge-start__sign-in .ge-button__trailing {
   font-family: var(--ge-font-sans);
   font-size: var(--ge-fs-120);

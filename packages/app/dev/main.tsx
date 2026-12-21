@@ -23,6 +23,7 @@
  * board state after start (`dev/aiDemo.ts`: `edit`, `limit`, `error-auth`, `history`, `image`, `mcp-approve`, …);
  * `?disk-demo=overlap|again|follow-up` plays a state of the Two versions window on the deploy page (`dev/diskDemo.ts`, D-37);
  * `?unused=1` adds five images, diagrams and files no page links to (FR-ASSET-09, the Unused files report);
+ * `?too-complex=1` adds a page nested deeper than the Markdown parser reads (Read shows its text, Edit its source);
  * `?web=1` runs the app as the web app does (apps/web: no AI, Git or Updates settings; desktop invitations), with
  * `&web-demo=1` its demo banner, `&web-update=1` "Reload to update", `&web-first=1` a first visit (no repositories),
  * `&web-remove-fails=1` removing a repository from the browser fails (WebRemoveRepo's error), `&web-remove-stash=1` its warning
@@ -130,6 +131,7 @@ const services = createMockServices({
   // The web app's read-only repositories (D-60) and the files a clone left out (WebLeftOut).
   ...(params.get('web-read-only') === '1' ? { readOnly: true } : {}),
   ...(params.get('web-left-out') === '1' ? { leftOut: ['docs/media/launch-video.mp4', 'docs/img/office-scan.png'] } : {}),
+  ...(params.get('too-complex') === '1' ? { seedTooComplex: true } : {}),
   // A local folder's commit form: the repository's hooks and signing do not run in the browser (D-61).
   ...(['hooks', 'signing', 'both'].includes(params.get('web-not-run') ?? '')
     ? { notRun: { hooks: params.get('web-not-run') !== 'signing', signing: params.get('web-not-run') !== 'hooks' } }

@@ -33,7 +33,7 @@ const recentButtons = () =>
 beforeEach(() => history.replaceState(null, '', '#/welcome'));
 afterEach(() => cleanup());
 
-describe('Welcome: layout and copy (Welcome.md §6, §8)', () => {
+describe('Welcome: layout and copy', () => {
   it('shows the logo, the welcome copy, the three actions and the privacy note', () => {
     renderWelcome();
     expect(screen.getByRole('img', { name: 'GitEdit.md' })).toBeTruthy();
@@ -314,7 +314,7 @@ describe('Welcome: dialogs', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('Sign in to GitHub shows the browser code, takes a token instead, and then shows the login (FR-REPO-03, F3)', async () => {
+  it('Sign in to GitHub shows the browser code, takes a token instead, and then shows the login (FR-REPO-03)', async () => {
     const user = userEvent.setup();
     renderWelcome();
     await user.click(screen.getByRole('button', { name: /Sign in to GitHub/ }));

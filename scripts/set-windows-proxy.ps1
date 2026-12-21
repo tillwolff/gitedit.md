@@ -1,6 +1,6 @@
 # Sets the current user's system proxy the way Settings > Network & internet > Proxy does (WinINet's per-connection
 # options, which Chromium reads through WinHTTP), then tells running programs the settings changed. For the live AI
-# checks workflow's company-proxy job (T15); writing only the ProxyEnable/ProxyServer registry values is not enough on
+# checks workflow's company-proxy job; writing only the ProxyEnable/ProxyServer registry values is not enough on
 # current Windows.
 #
 #   pwsh scripts/set-windows-proxy.ps1 -Server 127.0.0.1:8899 [-Bypass '<local>']

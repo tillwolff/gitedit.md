@@ -83,7 +83,7 @@ export interface GitEditUserSettings {
   readonly pageMode: 'read' | 'edit';
   /** The chat panel's width (D-42). */
   readonly chatWidth: number;
-  /** Settings > Spelling "Check while typing" (F31, D-57). */
+  /** Settings > Spelling "Check while typing" (D-57). */
   readonly checksWhileTyping: boolean;
 }
 

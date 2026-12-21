@@ -32,7 +32,7 @@ function overlap(a: ReadonlyMap<string, number>, b: ReadonlyMap<string, number>)
 }
 
 /**
- * Dice coefficient on word bigrams (IMPLEMENTATION 3.6 step 3.4); texts with fewer than two words compare on words.
+ * Dice coefficient on word bigrams; texts with fewer than two words compare on words.
  * Identical normalized texts score 1, two empty texts score 1.
  */
 export function dice(a: Profile, b: Profile): number {

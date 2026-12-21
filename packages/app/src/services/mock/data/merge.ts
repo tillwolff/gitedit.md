@@ -1,7 +1,7 @@
-/** Merge fixtures (design-specs/MergeStart.md §8, Merge.md §8): main (theirs) into docs/deploy-guide (mine). */
+/** Merge fixtures: main (theirs) into docs/deploy-guide (mine). */
 import type { ConflictRegion, Resolution } from '@gitedit/diff';
 
-export interface MockConflictPage {
+interface MockConflictPage {
   readonly path: string;
   readonly displayPath: string;
   readonly title: string;

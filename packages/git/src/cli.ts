@@ -1,5 +1,5 @@
 /**
- * The desktop git CLI driver (D-11, IMPLEMENTATION 3.7): `createCliGitEngine` on a ProcessRunner port, the stable
+ * The desktop git CLI driver (D-11): `createCliGitEngine` on a ProcessRunner port, the stable
  * output flags, the pure parsers, failure classification, branch-name validation, repo change detection and the
  * askpass bridge pieces. Implementation modules live in `./cli/`.
  */

@@ -1,4 +1,5 @@
-import { GitEditError, ValueStore, type Observable } from '@gitedit/platform';
+import { shortOid } from '@gitedit/text';
+import { ValueStore, type Observable } from '@gitedit/platform';
 import {
   breadcrumbsFor,
   createTreeStateStore,
@@ -211,9 +212,6 @@ export function createWorkspaceService(ctx: RealContext): WorkspaceService {
     async relativeLink(fromPage, target) {
       return fromPage ? relativeLinkTo(fromPage, target) : target;
     },
-    async absolutePath(path) {
-      return ctx.absolutePath(path);
-    },
     async unusedFiles(folder) {
       ctx.requireRepo();
       // A link typed moments ago counts: open pages write what is pending, the worker indexes it (D-36).
@@ -235,7 +233,7 @@ export function createWorkspaceService(ctx: RealContext): WorkspaceService {
  * rewritten); under a folder page, a plain folder or the docs root it is a new page in that folder. A parent missing
  * from `tree` (the app's snapshot behind the worker's) counts as a leaf page.
  */
-export function readsPages(request: PlanSummary['request'], tree: TreeSnapshot | null): boolean {
+function readsPages(request: PlanSummary['request'], tree: TreeSnapshot | null): boolean {
   switch (request.kind) {
     case 'insertAsset':
     case 'createFile':
@@ -288,10 +286,10 @@ function lastChangeOf(
 ): LastChange | null {
   if (!c) return null;
   if (c.kind === 'working-tree') return { kind: 'working-tree', editedAt: new Date(c.editedAt).toISOString() };
-  return { kind: 'commit', date: c.date, sha: c.commit.oid, shortSha: c.commit.oid.slice(0, 7), subject: c.commit.subject, authorName: '' };
+  return { kind: 'commit', date: c.date, sha: c.commit.oid, shortSha: shortOid(c.commit.oid), subject: c.commit.subject, authorName: '' };
 }
 
-export function configView(c: ResolvedConfig): WorkspaceConfigView {
+function configView(c: ResolvedConfig): WorkspaceConfigView {
   const r = c.repo;
   return {
     docsRoot: c.space.root,
@@ -334,11 +332,4 @@ export function derived<T>(sources: readonly Observable<unknown>[], compute: () 
       return () => offs.forEach((o) => o());
     },
   };
-}
-
-export function requireTreeNode(tree: TreeSnapshot, path: string) {
-  const id = nodeIdForPath(tree, path);
-  const n = id ? tree.nodes.get(id) : undefined;
-  if (!n) throw new GitEditError('NOT_FOUND', `"${path}" is not in the page tree.`, { details: { path } });
-  return n;
 }

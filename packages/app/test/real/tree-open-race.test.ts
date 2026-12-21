@@ -1,9 +1,8 @@
 /**
- * Tree patches that overtake the reply to `open` or `reload` (FR-TREE-01, FR-TREE-03; IMPLEMENTATION 4 "Open a
- * repository"). The workspace worker posts a call's reply once the call settled but its events at once, so a tree patch
- * can arrive before the reply whose snapshot it is newer than. Regression: the patch was dropped (no tree yet while the
- * repository opened) and the tree stayed on the reply's older snapshot (file names instead of titles, a page missing)
- * until the next change.
+ * Tree patches that overtake the reply to `open` or `reload` (FR-TREE-01, FR-TREE-03). The workspace worker posts a
+ * call's reply once the call settled but its events at once, so a tree patch can arrive before the reply whose snapshot
+ * it is newer than. Regression: the patch was dropped (no tree yet while the repository opened) and the tree stayed on
+ * the reply's older snapshot (file names instead of titles, a page missing) until the next change.
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Rpc } from '@gitedit/rpc';

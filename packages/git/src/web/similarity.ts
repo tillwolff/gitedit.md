@@ -1,6 +1,6 @@
 /**
  * Git's file similarity estimate (diffcore-delta.c), ported so the web engine reports the same rename scores as the
- * desktop CLI engine (D-12, IMPLEMENTATION 3.7 "History and renames", FR-DIFF-12).
+ * desktop CLI engine (D-12, FR-DIFF-12).
  *
  * A file is cut into chunks that end at a newline or after 64 bytes; each chunk is hashed and the bytes of equal
  * hashes are summed. The bytes of the source that survive in the destination ("copied") over the larger file's size
@@ -56,7 +56,7 @@ export function spanHash(data: Uint8Array, text: boolean, legacyLastChunk = fals
 }
 
 /** `diffcore_count_changes`: bytes of `src` found again in `dst`. */
-export function copiedBytes(src: SpanHash, dst: SpanHash): number {
+function copiedBytes(src: SpanHash, dst: SpanHash): number {
   let copied = 0;
   for (const [h, s] of src) {
     const d = dst.get(h);

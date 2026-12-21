@@ -9,6 +9,7 @@ import {
   type StopReason,
   type Usage,
 } from '../messages';
+import { stripSchemaKeyword } from './openai';
 
 /**
  * OpenAI's Responses API (FR-AI-29, D-34): what `api.openai.com` gets instead of Chat Completions, because OpenAI's
@@ -42,7 +43,7 @@ export function openAiResponsesBody(req: ModelRequest): Record<string, unknown> 
             type: 'function',
             name: t.name,
             description: t.description,
-            parameters: withoutSchemaKeyword(t.inputSchema),
+            parameters: stripSchemaKeyword(t.inputSchema),
             strict: false,
           })),
         }
@@ -51,11 +52,6 @@ export function openAiResponsesBody(req: ModelRequest): Record<string, unknown> 
     // next request of the loop names items OpenAI did not keep, and is refused.
     ...(req.effort ? { reasoning: { effort: req.effort, summary: 'auto' }, include: ['reasoning.encrypted_content'] } : {}),
   };
-}
-
-function withoutSchemaKeyword(schema: Readonly<Record<string, unknown>>): Record<string, unknown> {
-  const { $schema: _drop, ...rest } = schema as Record<string, unknown>;
-  return rest;
 }
 
 const dataUrl = (i: ImageData) => `data:${i.mediaType};base64,${i.data}`;

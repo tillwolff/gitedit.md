@@ -1,3 +1,4 @@
+import { shortOid } from '@gitedit/text';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { Badge, Button, Chip, DialogBody, DialogFooter, DialogHeader, Icon, KeyHint, Modal, RadioDot, cx } from '@gitedit/ui';
@@ -10,7 +11,7 @@ import { STAGED, WORKING_TREE, formatRevisionParam, resolveSides } from '../scre
 import './CommitPicker.css';
 
 /**
- * Choose branch and commit (design-specs/CommitPicker.md; FR-DIFF-01 "compare any two revisions via a picker with
+ * Choose branch and commit (FR-DIFF-01 "compare any two revisions via a picker with
  * search", NFR-04). A modal two-pane picker over Compare: branches left (Local / Remote / Tags, plus the working
  * copy pseudo revisions FR-DIFF-01 asks for), the selected branch's commits right (newest first, `HEAD` on the tip),
  * one search box for branch names, commit messages and sha prefixes. History is searched through
@@ -254,7 +255,7 @@ export function CommitPicker({ side, onClose }: { readonly side: 'base' | 'compa
                           {c.authorName} · {shortDate(c.date, services.app.info.now())}
                         </span>
                       </span>
-                      <span className="ge-cp__sha">{c.shortSha || c.sha.slice(0, 7)}</span>
+                      <span className="ge-cp__sha">{c.shortSha || shortOid(c.sha)}</span>
                     </button>
                   );
                 })
@@ -275,7 +276,7 @@ export function CommitPicker({ side, onClose }: { readonly side: 'base' | 'compa
             <span className="ge-cp__summary" data-testid="commit-picker-summary">
               <span>{side === 'base' ? 'Base' : 'Compare'}</span>
               <span className="ge-cp__summary-branch">{isPseudo ? pseudoLabel(v.current!.name) : v.branchName}</span>
-              {!isPseudo && v.pickedSha ? <span className="ge-cp__summary-sha">{v.pickedSha.slice(0, 7)}</span> : null}
+              {!isPseudo && v.pickedSha ? <span className="ge-cp__summary-sha">{shortOid(v.pickedSha)}</span> : null}
             </span>
           }
         >
@@ -294,12 +295,12 @@ export function CommitPicker({ side, onClose }: { readonly side: 'base' | 'compa
 
 // ---------------------------------------------------------------------------------------------------- model (pure)
 
-export interface PickerGroupView {
+interface PickerGroupView {
   readonly title: string;
   readonly branches: readonly PickerBranch[];
 }
 
-export interface PickerView {
+interface PickerView {
   readonly groups: readonly PickerGroupView[];
   readonly noBranches: boolean;
   readonly current: PickerBranch | null;
@@ -321,7 +322,7 @@ const GROUP_TITLE: Readonly<Record<PickerBranch['group'] | 'Working copy', strin
 };
 
 /**
- * The board's filtering logic (CommitPicker.md §4, "implement exactly"): commits match by sha prefix or message;
+ * The board's filtering logic ("implement exactly"): commits match by sha prefix or message;
  * branches by name or by any matching commit; the current branch is the picked one if visible, else the first; a
  * branch whose name matches shows all its commits, otherwise only matching ones; the picked commit is kept if listed,
  * else the first.
@@ -375,7 +376,7 @@ export function paramFor(branch: PickerBranch, sha: string): string {
   return formatRevisionParam({ kind: 'commit', sha, branch: branch.name });
 }
 
-/** Picker preselection from a Compare side (CommitPicker.md §1 "opens preselected to the side's current value"). */
+/** Picker preselection from a Compare side: it opens preselected to the side's current value. */
 export function initialPick(spec: RevisionSpec): {
   readonly branch: string | null;
   readonly commit: string | null;

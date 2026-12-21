@@ -1,6 +1,6 @@
 /**
  * Preload (sandboxed, CommonJS). Hands MessagePorts to the main world and exposes the tiny `window.gitedit` bridge
- * (IMPLEMENTATION 3.1: "A minimal preload that only hands over MessagePorts"). No Node APIs reach the page.
+ * (a minimal preload that only hands over MessagePorts). No Node APIs reach the page.
  */
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import { IPC, PORT_MESSAGE_TYPE, type GitEditBridge, type PortPurpose } from '@gitedit/platform-electron';

@@ -1,9 +1,9 @@
 import type { Blockquote, Nodes } from 'mdast';
-import { decodeCharacterReferences, detectAlert, parseFrontMatter, type ParsedDocument, type Range } from '@gitedit/markdown';
+import { decodeCharacterReferences, detectAlert, parseFrontMatter, rangeOf, type ParsedDocument, type Range } from '@gitedit/markdown';
 import { findIgnoreRegions, regionCovers } from './ignore';
 
 /**
- * Markdown-aware prose extraction (CONTRACTS 3.3, FR-CHECK-12). Spelling, terminology, repeated words and the
+ * Markdown-aware prose extraction (FR-CHECK-12). Spelling, terminology, repeated words and the
  * leftover rules only look at prose: the text a reader reads, with every character mapped back to its source.
  *
  * Included: paragraphs, headings, list items, table cells, block quotes and alerts (without the `[!NOTE]` marker),
@@ -45,7 +45,7 @@ export interface ExtractOptions {
   readonly ignoreRegions?: boolean;
 }
 
-export const DEFAULT_FRONT_MATTER_KEYS: readonly string[] = ['title', 'description', 'summary'];
+const DEFAULT_FRONT_MATTER_KEYS: readonly string[] = ['title', 'description', 'summary'];
 
 const ENTITY_RE = /&(?:#[xX][0-9A-Fa-f]{1,6}|#[0-9]{1,7}|[A-Za-z][A-Za-z0-9]{1,31});/y;
 const ASCII_PUNCT = /[!-/:-@[-`{-~]/;
@@ -202,19 +202,13 @@ class BlockBuilder {
   }
 }
 
-const rangeOfNode = (n: Nodes): Range | null => {
-  const from = n.position?.start.offset;
-  const to = n.position?.end.offset;
-  return from === undefined || to === undefined ? null : { from, to };
-};
-
 function htmlTag(value: string): { name: string; closing: boolean; selfClosing: boolean } | null {
   const m = /^<(\/?)([A-Za-z][A-Za-z0-9-]*)\b[^>]*?(\/?)>$/.exec(value.trim());
   return m ? { name: m[2]!.toLowerCase(), closing: m[1] === '/', selfClosing: m[3] === '/' } : null;
 }
 
 function textblock(ctx: Ctx, node: Nodes, kind: ProseBlockKind): void {
-  const range = rangeOfNode(node);
+  const range = rangeOf(node);
   if (!range || !('children' in node)) return;
   const b = new BlockBuilder(ctx);
   const alts: Nodes[] = [];
@@ -223,7 +217,7 @@ function textblock(ctx: Ctx, node: Nodes, kind: ProseBlockKind): void {
     switch (n.type) {
       case 'text': {
         if (codeTag) return;
-        const r = rangeOfNode(n);
+        const r = rangeOf(n);
         if (!r) return;
         const aligned = alignValue(n.value, ctx.text, r.from, r.to) ?? fallbackAlign(n.value, r.from, r.to);
         b.push(n.value, aligned);
@@ -236,7 +230,7 @@ function textblock(ctx: Ctx, node: Nodes, kind: ProseBlockKind): void {
         for (const c of n.children as Nodes[]) visit(c);
         return;
       case 'link': {
-        const r = rangeOfNode(n);
+        const r = rangeOf(n);
         // Autolinks (`<https://…>`) and GFM literal URLs/emails are not prose.
         if (!r || ctx.text[r.from] !== '[') {
           b.flush();
@@ -273,7 +267,7 @@ function textblock(ctx: Ctx, node: Nodes, kind: ProseBlockKind): void {
 function imageAlt(ctx: Ctx, node: Nodes): void {
   if (node.type !== 'image' && node.type !== 'imageReference') return;
   const alt = node.alt ?? '';
-  const r = rangeOfNode(node);
+  const r = rangeOf(node);
   const rel = (node.data as { syntax?: { text?: readonly [number, number] } } | undefined)?.syntax?.text;
   if (!r || !rel || alt.trim() === '') return;
   const from = r.from + rel[0];

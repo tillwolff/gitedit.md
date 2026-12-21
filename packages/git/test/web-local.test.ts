@@ -1,5 +1,5 @@
 /**
- * The local folder mode's known problems (the web plan's table, F59), each checked again against real git: the web
+ * The local folder mode's known problems, each checked again against real git: the web
  * engine on a repository desktop git made, compared with the CLI engine on the same folder.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -63,7 +63,7 @@ describe('line endings: a checkout made with core.autocrlf=true in the global co
   }
   const autocrlfTrue = withConfig('core.autocrlf', 'true');
 
-  it('git sees no change; the web engine alone sees every file as changed (the plan: 320 against 20)', async () => {
+  it('git sees no change; the web engine alone sees every file as changed', async () => {
     const dir = windowsCheckout();
     expect(await cliStatus(dir, autocrlfTrue)).toEqual([]);
     const raw = await webStatus({ fs: await isoFs(dir), dir: '/', execBit: false });
@@ -169,7 +169,7 @@ describe('index formats', () => {
     expect(norm(await webStatus({ fs, dir: '/', execBit: false }))).toEqual(norm(await cliStatus(dir)));
   });
 
-  it('a truncated or broken index is refused as unreadable, never with a bare RangeError (review of PR 123)', async () => {
+  it('a truncated or broken index is refused as unreadable, never with a bare RangeError', async () => {
     const header = (version: number, count: number, extra = 0) => {
       const b = new Uint8Array(12 + extra + 20);
       b.set(new TextEncoder().encode('DIRC'));
@@ -283,7 +283,7 @@ describe('writes', () => {
 });
 
 describe('a setting that is true or false', () => {
-  // P11 of the review of the round 3 fixes: `core.ignorecase = 2` is true for git and for the ignore reader, and was
+  // Regression: `core.ignorecase = 2` is true for git and for the ignore reader, and was
   // false here, where the attributes reader of a folder gets it from.
   const VALUES = ['true', 'TRUE', 'yes', 'On', '1', '2', '-1', '+3', '007', '0x10', '1k', '2M', 'false', 'no', 'off', '0', '00', '0x0', '0k', '-0', ''];
 

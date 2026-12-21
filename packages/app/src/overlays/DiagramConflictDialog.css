@@ -54,6 +54,7 @@
   flex-direction: column;
   gap: 4px;
   overflow-y: auto;
+  scrollbar-gutter: stable;
 }
 .ge-ddc__item {
   width: 100%;

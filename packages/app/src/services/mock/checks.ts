@@ -22,13 +22,14 @@ import {
   type ExternalLinkResult,
   type Fix,
   type Problem,
-  type RelatedLocation,
   type SpellingDictionary,
   type SpellingEngine,
 } from '@gitedit/checks';
 import { BUNDLED_LANG, DICTIONARY_CATALOGUE, createSpeller, dictionaryFor, type HunspellData, type Speller } from '@gitedit/spell';
 import type { CheckScope, ChecksFilesView, ChecksRunInfo, ChecksService, ChecksState, DictionaryView, IgnoreScope, ProblemView, UserSettings } from '../types';
 import { MAX_KEPT_FIXES, mapLost, moveKeptFixes, reanchorThrough, type KeptFix } from '../checksAnchor';
+import { compareViews, isPageLevel, sameList, sameRelated, sameScope, sameState } from '../checksCompare';
+import { plural } from '../format';
 import type { IgnoredKey } from '../../workers/api';
 import { ignoredKeyOf, ignoredPredicate } from '../../workers/checksIgnore';
 import { NO_COMMIT_CHECKS, commitChecksView, withSafetyBlock } from '../commitChecks';
@@ -72,7 +73,7 @@ export interface MockChecks {
 }
 
 /** What the mock services provide to the checks (all read lazily). */
-export interface MockChecksHost {
+interface MockChecksHost {
   /** Latency and `failNext` (method names `checks.<method>`). */
   readonly call: <T>(method: string, fn: () => T | Promise<T>) => Promise<T>;
   /** Adds a task to the task list (failures other than `CANCELLED` become error toasts). */
@@ -103,7 +104,7 @@ export interface MockChecksHost {
   readonly spellcheck: () => UserSettings['spellcheck'];
   /** Settings "Check grammar and style" (FR-CHECK-22); the mock lints with a small stand-in (`data/grammar.ts`). */
   readonly grammar?: () => boolean;
-  /** Settings › Spelling "Check while typing" (F31, D-57); read at every sync. */
+  /** Settings › Spelling "Check while typing" (D-57); read at every sync. */
   readonly checksWhileTyping?: () => boolean;
   /** Pages open in an editor (the ones checked while typing). */
   readonly openPages?: () => readonly string[];
@@ -122,11 +123,11 @@ interface Tracked {
   gone: boolean;
   /** Checked in an all-pages run (with orphan detection). */
   allPages: boolean;
-  /** Problems fixed here since the check, anchored to `text` like the list: an undo of the fix brings them back (B8). */
+  /** Problems fixed here since the check, anchored to `text` like the list: an undo of the fix brings them back. */
   fixed?: KeptFix<ProblemView>[];
   /** Ids of fixed problems listed again (their fix was undone): edited away again (a redo), they are kept again. */
   revived?: Set<string>;
-  /** Only checked while typing (F31, D-57), never by a run: never out of date, not covered by "Run again". */
+  /** Only checked while typing (D-57), never by a run: never out of date, not covered by "Run again". */
   liveOnly?: boolean;
 }
 
@@ -171,33 +172,11 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
-const sameList = <T>(a: readonly T[], b: readonly T[]) => a.length === b.length && a.every((x, i) => x === b[i]);
-
-const sameRelated = (a: readonly RelatedLocation[] | undefined, b: readonly RelatedLocation[] | undefined) =>
-  a === b || (!!a && !!b && a.length === b.length && a.every((x, i) => x.page === b[i]!.page && x.from === b[i]!.from && x.to === b[i]!.to));
-
-const sameState = (a: ChecksState, b: ChecksState) =>
-  a.status === b.status &&
-  (a.progress === b.progress || (a.progress !== null && b.progress !== null && a.progress.done === b.progress.done && a.progress.total === b.progress.total)) &&
-  a.lastRun === b.lastRun &&
-  a.problems === b.problems &&
-  a.stale === b.stale &&
-  a.rerunScope === b.rerunScope &&
-  a.languagesMissing === b.languagesMissing;
-
-const sameScope = (a: CheckScope, b: CheckScope) => a.kind === b.kind && (a.kind !== 'page' || (b.kind === 'page' && a.path === b.path));
-
-const compareViews = (a: ProblemView, b: ProblemView) =>
-  a.from - b.from || a.to - b.to || (a.rule < b.rule ? -1 : a.rule > b.rule ? 1 : 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-
 /** The problem without the view fields, for "did it change" comparisons. */
 function problemOf(v: ProblemView): Problem {
   const { status: _status, pageTitle: _title, ...p } = v;
   return p;
 }
-
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
-const isPageLevel = (p: Problem) => p.from === 0 && p.to === 0 && p.quote.exact === '';
 
 export function createMockChecks(host: MockChecksHost): MockChecks {
   // --- state ---------------------------------------------------------------------------------------------------------
@@ -221,7 +200,7 @@ export function createMockChecks(host: MockChecksHost): MockChecks {
   let active: ActiveRun | null = null;
   /**
    * "Ignore once", per repository (app data `repo/<id>/checks-ignored` in the real service): keys that match by the
-   * hashed quote, not by id, as in the real service (B1).
+   * hashed quote, not by id, as in the real service.
    */
   const ignoredByRepo = new Map<string, IgnoredKey[]>();
   /** "Check links to other websites", per repository (app data `repo/<id>/checks-network`). */
@@ -365,7 +344,7 @@ export function createMockChecks(host: MockChecksHost): MockChecks {
     const taken = new Set<string>();
     const key = (rule: string, from: number, to: number) => `${rule}\u0000${from}\u0000${to}`;
     for (const x of results) if (x.r && x.exact) taken.add(key(x.r.rule, x.r.from, x.r.to));
-    // Fixed problems whose fix was undone (B8): open again, unless the list has them or a problem of their rule is there.
+    // Fixed problems whose fix was undone: open again, unless the list has them or a problem of their rule is there.
     const ids = new Set(list.map((v) => v.id));
     // "Ignore once" given meanwhile (to the same text elsewhere) covers it too.
     const isIgnored = ignoredPredicate(back.length ? ignoredOnce() : []);
@@ -445,7 +424,7 @@ export function createMockChecks(host: MockChecksHost): MockChecks {
     if (changed) publish();
   };
 
-  // --- checks while typing (F31, FR-CHECK-23, D-57) -------------------------------------------------------------------------------------
+  // --- checks while typing (FR-CHECK-23, D-57) -------------------------------------------------------------------------------------
   let liveOn = false;
   /** Per open page: the text its next live check is due for, and the timer. */
   const liveDue = new Map<string, { readonly text: string; readonly timer: ReturnType<typeof setTimeout> }>();
@@ -562,7 +541,7 @@ export function createMockChecks(host: MockChecksHost): MockChecks {
     return entry.dict;
   };
 
-  /** The spelling engine of a check (CONTRACTS 3.6): installed dictionaries only; `null` when spelling is off. */
+  /** The spelling engine of a check: installed dictionaries only; `null` when spelling is off. */
   const spellingEngine = (): SpellingEngine | null => {
     const settings = host.spellcheck();
     if (!settings.enabled) return null;
@@ -572,7 +551,7 @@ export function createMockChecks(host: MockChecksHost): MockChecks {
         const info = dictionaryFor(lang);
         return info && installed.get().has(info.lang) ? dictionaryOf(info.lang) : null;
       },
-      // the languages a paragraph may be in (F33): the same lookup, nothing is reported here
+      // the languages a paragraph may be in: the same lookup, nothing is reported here
       installed(lang) {
         return this.forLanguage(lang);
       },
@@ -944,7 +923,7 @@ export function createMockChecks(host: MockChecksHost): MockChecks {
       active?.fixed.add(c.path);
       const next = applyEdits(c.text, c.edits);
       const fixed = new Set(c.fixed);
-      // Kept for an undo of the fix (B8), moved through the fix by `reanchorPage` below.
+      // Kept for an undo of the fix, moved through the fix by `reanchorPage` below.
       const t0 = tracked.get(c.path);
       const done = (byPage.get(c.path) ?? NO_PROBLEMS).filter((v) => fixed.has(v.id) && v.status === 'open' && !isPageLevel(v));
       if (t0 && done.length) t0.fixed = [...(t0.fixed ?? []), ...done.map((v) => ({ cur: v, lost: false }))].slice(-MAX_KEPT_FIXES);
@@ -997,12 +976,12 @@ export function createMockChecks(host: MockChecksHost): MockChecks {
     return { fixed, skipped };
   };
 
-  /** Re-checks spelling on the pages listing one of `words` as misspelled (any letter case). */
-  /** Forgets kept fixed problems (B8) that an undo must not bring back any more (a word added, a rule turned off). */
+  /** Forgets kept fixed problems that an undo must not bring back any more (a word added, a rule turned off). */
   const forgetFixed = (drop: (p: ProblemView) => boolean) => {
     for (const t of tracked.values()) if (t.fixed?.length) t.fixed = t.fixed.filter((k) => !drop(k.cur));
   };
 
+  /** Re-checks spelling on the pages listing one of `words` as misspelled (any letter case). */
   const recheckWords = (words: readonly string[]) => {
     const lower = new Set(words.map((w) => w.toLowerCase()));
     const isSpelling = (p: Problem) => p.rule === 'spelling/misspelled';

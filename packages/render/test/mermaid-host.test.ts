@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMermaidHost } from '../src/dom/index';
+import { isAllowedSandboxUrl } from '../src/dom/host';
 import { MERMAID_CONNECT, MERMAID_VERSION, type MermaidSandboxRequest } from '../src/mermaid';
 
 const request = { source: 'flowchart LR\nA-->B', theme: 'light', startLine: 10, cacheKey: 'diagram' } as const;
@@ -101,5 +102,28 @@ describe('Mermaid sandbox host (#188)', () => {
     await expect(retry).rejects.toMatchObject({ code: 'CANCELLED' });
     expect(host.frame).toBeNull();
     await expect(host.render(request)).rejects.toMatchObject({ code: 'CANCELLED' });
+  });
+
+  it('loads only sandbox URLs on another origin into the frame (CodeQL js/xss, js/client-side-unvalidated-url-redirection)', async () => {
+    expect(isAllowedSandboxUrl('gitedit-render://mermaid/index.html')).toBe(true);
+    expect(isAllowedSandboxUrl('https://web-sandbox.example/mermaid/index.html')).toBe(true);
+    expect(isAllowedSandboxUrl('http://127.0.0.1:5332/index.html')).toBe(true);
+    for (const url of [
+      'javascript:alert(1)//x',
+      'data:text/html,<script>alert(1)</script>',
+      'blob:https://a.example/1',
+      'https://user:pw@a.example/',
+      'index.html',
+      '',
+    ])
+      expect({ url, allowed: isAllowedSandboxUrl(url) }).toEqual({ url, allowed: false });
+
+    const hosts = ['javascript:alert(1)//mermaid', `${location.origin}/mermaid/index.html`].map((url) => createMermaidHost({ url, timeoutMs: 100 }));
+    for (const bad of hosts) {
+      await expect(bad.render(request)).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
+      expect(bad.frame).toBeNull();
+      expect(document.querySelector('iframe[src^="javascript:"]')).toBeNull();
+      bad.dispose();
+    }
   });
 });

@@ -3,10 +3,10 @@ import { browserKeepsFiles, expect, expectKeepsNoFilesHere, test } from './fixtu
 import { watchProblems } from './problems';
 
 /**
- * Diagrams on the web (the web plan's phase 4, F57; T26): draw.io runs on the sandbox origin (`sandbox.spec.ts`), and a
+ * Diagrams on the web: draw.io runs on the sandbox origin (`sandbox.spec.ts`), and a
  * diagram is edited there and written into the repository in the browser as in the desktop app (D-36: every change is
- * written). The web app never boots the editor on idle (F58: draw.io loads on first use); the pointer on a diagram in a
- * page starts it (T26), so the click that follows finds it booting or ready, where the browser can keep a frame alive
+ * written). The web app never boots the editor on idle (draw.io loads on first use); the pointer on a diagram in a
+ * page starts it, so the click that follows finds it booting or ready, where the browser can keep a frame alive
  * while moving it (`Element.moveBefore`: Chromium and Firefox, not WebKit, where the click boots the editor). Under the
  * enforced CSP; fails on a violation or an uncaught error.
  */
@@ -39,7 +39,7 @@ async function clickCanvas(page: Page, canvas: FrameLocator): Promise<void> {
   await expect.poll(hasKeyboard, { message: 'the diagram editor has the keyboard' }).toBe(true);
 }
 
-test('a diagram is edited in draw.io on the sandbox origin and written into the repository in the browser (F57, T26)', async ({ page, browserName }) => {
+test('a diagram is edited in draw.io on the sandbox origin and written into the repository in the browser', async ({ page, browserName }) => {
   test.setTimeout(150_000);
   const problems = watchProblems(page);
   await page.goto('/');
@@ -54,7 +54,7 @@ test('a diagram is edited in draw.io on the sandbox origin and written into the 
   await dialog.getByRole('button', { name: 'Open', exact: true }).click();
   await expect(page.getByRole('tree', { name: 'Pages' }).getByRole('treeitem', { name: 'Platform docs' })).toBeVisible({ timeout: 60_000 });
 
-  // No editor before the pointer reaches the diagram (never on idle on the web), one parked off screen after it (T26)
+  // No editor before the pointer reaches the diagram (never on idle on the web), one parked off screen after it
   // where frames can be kept; where they cannot (WebKit) none, and the click boots the editor.
   const parked = page.locator('.ge-drawio-parking > iframe');
   const keepsWarm = await page.evaluate(() => typeof (Element.prototype as { moveBefore?: unknown }).moveBefore === 'function');

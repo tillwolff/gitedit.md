@@ -1,17 +1,24 @@
-import { basename, extname, type RelPath } from '@gitedit/platform';
+import { extname, type RelPath } from '@gitedit/platform';
 
 /**
- * Path helpers shared by the tree, the loader and the facade (REQUIREMENTS §3 "Core concepts").
+ * Path helpers shared by the tree, the loader and the facade.
  */
 
-/** Page files: `.md`, optionally `.markdown` (REQUIREMENTS §3 "Page"). */
+/** Page files: `.md`, optionally `.markdown`. */
 export function isMarkdownPath(p: RelPath): boolean {
   const e = extname(p);
   return e === '.md' || e === '.markdown';
 }
 
+const MARKDOWN_EXT = /\.(md|markdown)$/i;
+
+/** A name or path ending in `.md` or `.markdown` (any case); unlike {@link isMarkdownPath} also a bare `.md`. */
+export function isMarkdownFile(p: string): boolean {
+  return MARKDOWN_EXT.test(p);
+}
+
 /**
- * Extensions that count as assets (REQUIREMENTS §3 "Asset": image, draw.io diagram, PDF, other attachment). Assets
+ * Extensions that count as assets (image, draw.io diagram, PDF, other attachment). Assets
  * appear in the tree (hidden unless "Show assets", FR-TREE-11) even when `include` lists only Markdown and diagrams;
  * other files (source code, configs) never appear.
  */
@@ -78,11 +85,6 @@ export function pageStem(name: string): string {
 
 export function join(a: RelPath, b: string): RelPath {
   return a === '' ? b : `${a}/${b}`;
-}
-
-/** Last segment, `''` for the repo root. */
-export function nameOf(p: RelPath): string {
-  return basename(p);
 }
 
 /** Code-unit comparison (deterministic tie-breaker; `.github` before `apps`). */

@@ -1,20 +1,17 @@
 import { parse, type Range } from '@gitedit/markdown';
 import { type RelPath } from '@gitedit/platform';
 import { normalizeLineBreaks } from '@gitedit/text';
-import { diffMarkdown } from './engine';
 import { merge3, type MergeLevel, type MergeStyle } from './internal/diff3';
 import { splitRecords } from './internal/lines';
 import { parseMarkers } from './internal/markers';
 import { continueNumbering, renumberFollowing, widenToBlocks, type RawPart } from './internal/mergecore';
 import { headingIndex, headingText } from './internal/source';
 import { segmentWords, wordDiff } from './internal/words';
-import type { PageDiff, RenderedDiffBlock } from './types';
-import { runsForSide, toRenderedDiffBlocks } from './view';
 
 export type { MergeLevel, MergeStyle } from './internal/diff3';
 
 /**
- * Merge-conflict model for the Merge screen (FR-GIT-07, design-specs/Merge.md). Built from the three index stages
+ * Merge-conflict model for the Merge screen (FR-GIT-07). Built from the three index stages
  * (base = stage 1, mine = the current branch, theirs = the incoming branch) or from a working-tree file that already
  * holds git's conflict markers. The design says "Mine"/"Theirs" and labels them with branch names; during a rebase
  * git's ours/theirs swap, so callers map by branch label, never by git's words.
@@ -23,7 +20,7 @@ export type { MergeLevel, MergeStyle } from './internal/diff3';
  * exactly the conflicts git writes into the working tree (FR-GIT-11) and the counts match `git merge-tree`. With
  * `granularity: 'blocks'` regions widen so they never split a list item, a paragraph, a code block or a table, and
  * regions that meet are joined (the Mine/Theirs panes then always render whole blocks). Word-level highlights compare
- * mine with theirs inside each region; {@link diffConflictRegion} gives block-level detail for the panes.
+ * mine with theirs inside each region.
  *
  * Text is canonical (LF): callers decode stage blobs with `@gitedit/text` and encode the result with the working
  * file's encoding, so line endings and BOM survive (FR-EDIT-02).
@@ -260,11 +257,6 @@ export function buildMergeDocumentFromMarkers(input: MarkerInput): MergeDocument
   return withMarkerSize(doc, size);
 }
 
-/** Whether a canonical text contains at least one complete conflict-marker block. */
-export function hasConflictMarkers(text: string, markerSize = 7): boolean {
-  return parseMarkers(text, markerSize).some((p) => p.kind === 'conflict');
-}
-
 function assemble(
   path: RelPath,
   mineLabel: string,
@@ -419,7 +411,7 @@ function exactOf(r: ConflictRegion): { base: string | null; mine: string; theirs
 
 /**
  * Applies resolutions and returns the result text. Text outside the regions is copied unchanged. Ordered lists after a
- * region are renumbered when the region adds or removes numbered items (Merge.md "Renumbering": both → following items
+ * region are renumbered when the region adds or removes numbered items (with `both`, following items
  * shift by one), only if the list uses sequential numbering; with `both`, the second version's items continue the
  * first's numbering.
  */
@@ -495,59 +487,8 @@ export function applyResolutions(doc: MergeDocument, resolutions: Readonly<Recor
   return { text, unresolved, origins, ranges };
 }
 
-/** The default text of the inline editor for a region (Merge.md `startEdit`): current result, or both versions. */
-export function initialEditText(region: ConflictRegion, current: Resolution | null): string {
-  if (current?.kind === 'edited') return current.text;
-  if (current?.kind === 'mine') return region.mine;
-  if (current?.kind === 'theirs') return region.theirs;
-  if (current?.kind === 'both') {
-    const [a, b] = current.order === 'mine-first' ? [region.mine, region.theirs] : [region.theirs, region.mine];
-    return `${a}\n${stripFinal(continueNumbering(withNl(a), withNl(b)))}`;
-  }
-  return `${region.mine}\n${stripFinal(continueNumbering(withNl(region.mine), withNl(region.theirs)))}`;
-}
-
-/** Merge board ticks (`pick(m, t)`): tick one or both versions; both keeps yours first; an own edit unticks both. */
-export function toggleResolution(current: Resolution | null, side: 'mine' | 'theirs'): Resolution | null {
-  const useMine = current?.kind === 'mine' || current?.kind === 'both';
-  const useTheirs = current?.kind === 'theirs' || current?.kind === 'both';
-  const m = side === 'mine' ? !useMine : useMine;
-  const t = side === 'theirs' ? !useTheirs : useTheirs;
-  if (m && t) return { kind: 'both', order: current?.kind === 'both' ? current.order : 'mine-first' };
-  return m ? { kind: 'mine' } : t ? { kind: 'theirs' } : null;
-}
-
-/** Whether a version's checkbox is ticked (`useMine` / `useTheirs`). */
-export function isTicked(current: Resolution | null, side: 'mine' | 'theirs'): boolean {
-  return current?.kind === 'both' || current?.kind === side;
-}
-
-/** Merge board copy (`SUMMARY`): "kept yours", "kept the version from main", "kept both, yours first", "your own text". */
-export function resolutionSummary(r: Resolution, theirsLabel: string): string {
-  switch (r.kind) {
-    case 'mine':
-      return 'kept yours';
-    case 'theirs':
-      return `kept the version from ${theirsLabel}`;
-    case 'both':
-      return r.order === 'mine-first' ? 'kept both, yours first' : 'kept both, theirs first';
-    case 'edited':
-      return 'your own text';
-  }
-}
-
-/** Resolved / total counts ("1 of 3 conflicts resolved", "2 left"). */
-export function mergeCounts(
-  doc: MergeDocument,
-  resolutions: Readonly<Record<string, Resolution | null>>,
-): { readonly total: number; readonly resolved: number; readonly left: number } {
-  const total = doc.regions.length;
-  const resolved = doc.regions.filter((r) => resolutions[r.id]).length;
-  return { total, resolved, left: total - resolved };
-}
-
 /**
- * Snapshot undo/redo stack (Merge.md: every tick, Done and Reset is one step; Ctrl Z / Ctrl Shift Z). Generic so the
+ * Snapshot undo/redo stack (every tick, Done and Reset is one step; Ctrl Z / Ctrl Shift Z). Generic so the
  * app can store `{ resolutions }` snapshots.
  */
 export class UndoStack<T> {
@@ -591,113 +532,4 @@ export class UndoStack<T> {
     this.#present = next;
     return next;
   }
-}
-
-export type ResolutionMap = Readonly<Record<string, Resolution | null>>;
-
-/**
- * The Merge board's state machine for one page: resolutions per region with snapshot undo/redo. Every `resolve`
- * (tick, Done, Reset) is one undo step, even when it does not change anything (the board's `commit`); the inline
- * editor's draft is UI state and never enters the history.
- */
-export class MergeResolver {
-  readonly doc: MergeDocument;
-  readonly #history: UndoStack<ResolutionMap>;
-
-  constructor(doc: MergeDocument, initial: ResolutionMap = {}) {
-    this.doc = doc;
-    this.#history = new UndoStack<ResolutionMap>({ ...initial });
-  }
-
-  get resolutions(): ResolutionMap {
-    return this.#history.present;
-  }
-  get canUndo(): boolean {
-    return this.#history.canUndo;
-  }
-  get canRedo(): boolean {
-    return this.#history.canRedo;
-  }
-
-  resolution(regionId: string): Resolution | null {
-    return this.resolutions[regionId] ?? null;
-  }
-
-  /** `null` resets the region (Reset). */
-  resolve(regionId: string, r: Resolution | null): void {
-    this.#history.push({ ...this.resolutions, [regionId]: r });
-  }
-
-  /** "Use mine" / "Use theirs" checkbox. */
-  toggle(regionId: string, side: 'mine' | 'theirs'): void {
-    this.resolve(regionId, toggleResolution(this.resolution(regionId), side));
-  }
-
-  /** Editor "Done": the user's own text. */
-  edit(regionId: string, text: string): void {
-    this.resolve(regionId, { kind: 'edited', text });
-  }
-
-  reset(regionId: string): void {
-    this.resolve(regionId, null);
-  }
-
-  undo(): ResolutionMap {
-    return this.#history.undo();
-  }
-
-  redo(): ResolutionMap {
-    return this.#history.redo();
-  }
-
-  counts(): { readonly total: number; readonly resolved: number; readonly left: number } {
-    return mergeCounts(this.doc, this.resolutions);
-  }
-
-  result(): MergeResult {
-    return applyResolutions(this.doc, this.resolutions);
-  }
-}
-
-/** Block-level and word-level detail of one region for the Mine/Theirs panes (Merge.md §2.2 "Version panes"). */
-export interface RegionDetail {
-  /** Rendered diff mine → theirs (mine is the old side). */
-  readonly diff: PageDiff;
-  /** Blocks for the Mine pane: theirs-only blocks dropped, `del` runs = words that differ. */
-  readonly mine: readonly RenderedDiffBlock[];
-  /** Blocks for the Theirs pane: mine-only blocks dropped, `add` runs = words that differ. */
-  readonly theirs: readonly RenderedDiffBlock[];
-}
-
-function sideBlock(b: RenderedDiffBlock, side: 'old' | 'new'): RenderedDiffBlock {
-  switch (b.type) {
-    case 'heading':
-    case 'paragraph':
-    case 'listItem':
-    case 'alert':
-      return { ...b, runs: runsForSide(b.runs, side) };
-    case 'code':
-      return {
-        ...b,
-        lines: b.lines.filter((l) => l.op !== (side === 'old' ? 'add' : 'del')).map((l) => (l.runs ? { ...l, runs: runsForSide(l.runs, side) } : l)),
-      };
-    case 'table':
-      return {
-        ...b,
-        head: b.head.map((h) => runsForSide(h, side)),
-        rows: b.rows.filter((r) => r.change !== (side === 'old' ? 'add' : 'del')).map((r) => ({ ...r, cells: r.cells.map((c) => runsForSide(c, side)) })),
-      };
-    default:
-      return b;
-  }
-}
-
-export function diffConflictRegion(region: Pick<ConflictRegion, 'mine' | 'theirs'>, o: { readonly ignoreWhitespace?: boolean } = {}): RegionDetail {
-  const diff = diffMarkdown(region.mine, region.theirs, { ignoreWhitespace: o.ignoreWhitespace === true, oldRev: 'mine', newRev: 'theirs' });
-  const blocks = toRenderedDiffBlocks(diff, { collapseUnchanged: false });
-  return {
-    diff,
-    mine: blocks.filter((b) => b.change !== 'add').map((b) => sideBlock(b, 'old')),
-    theirs: blocks.filter((b) => b.change !== 'del').map((b) => sideBlock(b, 'new')),
-  };
 }

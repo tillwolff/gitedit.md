@@ -12,13 +12,13 @@ import { getSlash, slashColumns, slashMeta } from './slash';
 import { imgTagAttrs, imgTagSource, pointImagesAt, setImgAttr } from './nodeviews';
 
 /**
- * The editor chrome of Edit.md (FR-EDIT-05, 09, 10, 17, 18): floating selection toolbar (roving tabindex), block
+ * The editor chrome (FR-EDIT-05, 09, 10, 17, 18): floating selection toolbar (roving tabindex), block
  * handle ("+" and grip), slash menu (ARIA listbox driven by the editor: combobox pattern), block-type and block menus,
  * searchable language picker, link picker, inline math popover, alt text, table toolbar and the find bar. Plain DOM in
  * a popover layer above the scroller, so `overflow` never clips it. Black and white only.
  */
 
-export interface ChromeHost {
+interface ChromeHost {
   readonly ctx: EditorContext;
   mode(): EditorMode;
   view(): EditorView | null;
@@ -109,7 +109,7 @@ export class Popover {
   };
 
   constructor(
-    private readonly layer: HTMLElement,
+    layer: HTMLElement,
     private readonly root: HTMLElement,
     cls: string,
     attrs: Record<string, string> = {},
@@ -271,7 +271,7 @@ export class Chrome {
     this.#layer = ctx.layer;
     this.#root = ctx.root;
 
-    // ---------------------------------------------------------------- selection toolbar (Edit.md §2.3 e)
+    // ---------------------------------------------------------------- selection toolbar
     this.#tbType = toolbarButton({
       label: 'Text',
       hint: 'Press to change the block type',
@@ -317,7 +317,7 @@ export class Chrome {
     // Source mode's toolbar follows its selection while CodeMirror scrolls (the WYSIWYG one moves on its updates).
     this.#root.addEventListener('scroll', this.#onScroll, true);
 
-    // ---------------------------------------------------------------- block handle (Edit.md §2.3 a)
+    // ---------------------------------------------------------------- block handle
     const plus = h(
       'button',
       {
@@ -358,7 +358,7 @@ export class Chrome {
     });
     this.#layer.append(this.#handle);
 
-    // ---------------------------------------------------------------- slash menu (Edit.md §2.3 f)
+    // ---------------------------------------------------------------- slash menu
     this.#slashCols = h('div', { class: 'ge-ed-slash__cols' });
     this.#slashEmpty = h('div', { class: 'ge-ed-slash__empty', hidden: true }, 'No matching blocks');
     this.#slash = h(
@@ -508,7 +508,6 @@ export class Chrome {
 
   // ---------------------------------------------------------------------------------------------- updates
 
-  /** Called after every WYSIWYG update (cheap; positions are measured in the next frame). */
   /** The app's buttons at the end of the selection toolbar (FR-AI-32). */
   setSelectionActions(actions: readonly EditorSelectionAction[]): void {
     const buttons = actions.map((a) => {
@@ -554,6 +553,7 @@ export class Chrome {
     this.#ctx.emit({ type: 'selection-action', id, selection: { from: Math.min(s.anchor, s.head), to: Math.max(s.anchor, s.head) }, rect });
   }
 
+  /** Called after every WYSIWYG update (cheap; positions are measured in the next frame). */
   update(): void {
     if (this.#raf) return;
     this.#raf = requestAnimationFrame(() => {
@@ -1262,7 +1262,7 @@ export class Chrome {
     );
     this.#math.el.replaceChildren(area, preview, error, done);
     const dom = view.nodeDOM(pos) as HTMLElement | null;
-    // The host may finish a formula later (MathJax for one KaTeX rejects, F26) and ask for `refreshMath`.
+    // The host may finish a formula later (MathJax for one KaTeX rejects) and ask for `refreshMath`.
     if (this.#mathPreview) this.#ctx.maths.delete(this.#mathPreview);
     const entry = { refresh: render };
     this.#mathPreview = entry;
@@ -1330,7 +1330,7 @@ export class Chrome {
           'Original size',
         )
       : null;
-    // An image from another website can be downloaded into the repository (F15, FR-ASSET-01).
+    // An image from another website can be downloaded into the repository (FR-ASSET-01).
     const src = attrs ? (attrs.src ?? '') : String(node.attrs['src'] ?? '');
     const web = this.host.ctx.host.downloadImage ? remoteImageUrl(src, view.dom.ownerDocument.baseURI, attrs === null) : null;
     const aborter = new AbortController();
@@ -1365,7 +1365,7 @@ export class Chrome {
   #altAbort: AbortController | null = null;
 
   /**
-   * "Download into repo" in the image popover (F15): the host stores a copy of the image at `url` in the repository,
+   * "Download into repo" in the image popover: the host stores a copy of the image at `url` in the repository,
    * then every image of the page that loads `url` points at the copy (one undo step) and the popover closes, keeping
    * alt text typed meanwhile (only while it still shows that image). A failure shows under the button, which can be
    * pressed again. Closing the popover cancels the download.

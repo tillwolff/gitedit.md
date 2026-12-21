@@ -1,5 +1,4 @@
 import { GitEditError, ValueStore, isGitEditError, type Observable } from '@gitedit/platform';
-import type { ShapeInfo } from '@gitedit/ai';
 import {
   DRAWIO_PNG_SCALE,
   diagramModelPages,
@@ -12,6 +11,7 @@ import {
 } from '@gitedit/drawio';
 import { DrawioRenderer, svgDataUrl } from '@gitedit/drawio/dom';
 import type { DiagramPreview, RepoPath } from './types';
+import type { AiDrawio } from './ai/env';
 
 /**
  * Rendering shared by the real and the mock `DiagramService` (FR-DIO-06): one lazily created {@link DrawioRenderer}
@@ -33,7 +33,7 @@ export interface DiagramRendering {
    * what the editor exported before, with the repo's export options (FR-DIO-09). The open editor's frame never exports
    * (slow-disk audit: an export there blocked draw.io for 0.1–0.7 s after every pause). Not cached: every write renders
    * a new diagram once. `downscaled`: draw.io drew a PNG smaller than the diagram, which is over the browser's canvas
-   * limit (B6).
+   * limit.
    */
   writeImage(xml: string, format: 'drawio.svg' | 'drawio.png', page: number): Promise<WrittenImage>;
   /**
@@ -57,20 +57,13 @@ export interface DiagramRendering {
    * draw.io for AI (FR-AI-26, FR-AI-42, FR-AI-43), in the same hidden render instance: the bundled references, the
    * shape index, Mermaid and CSV conversion, and what a save writes for new XML. `UNSUPPORTED` without draw.io.
    */
-  readonly ai: {
-    reference(topic: 'xml' | 'style' | 'mermaid' | 'csv'): Promise<string>;
-    searchShapes(query: string, limit: number): Promise<readonly ShapeInfo[]>;
-    convert(source: { readonly mermaid: string } | { readonly csv: string }): Promise<string>;
-    prepare(modelXml: string, cells: readonly string[] | null): Promise<string>;
-    layout(modelXml: string, specs: readonly string[]): Promise<string>;
-    render(xml: string, format: DiagramFormat, imagePage: number): Promise<{ readonly xml: string; readonly image?: string | Uint8Array }>;
-  };
+  readonly ai: AiDrawio;
 }
 
 /** The image of a diagram write ({@link DiagramRendering.writeImage}). */
-export interface WrittenImage {
+interface WrittenImage {
   readonly image: string | Uint8Array;
-  /** The PNG is smaller than the diagram: over the browser's 64 megapixel canvas limit, draw.io lowered the scale (B6). */
+  /** The PNG is smaller than the diagram: over the browser's 64 megapixel canvas limit, draw.io lowered the scale. */
   readonly downscaled?: true;
 }
 
@@ -303,7 +296,7 @@ export function createDiagramRendering(o: {
  * image given (conversions, AI writes, recovery), else for `.drawio.svg` / `.drawio.png` page `imagePage` (default
  * the export page; `current` without a page: the first) rendered from `xml` in the render instance
  * ({@link DiagramRendering.writeImage}). Plain `.drawio` files have no image. `downscaled` when that render is a PNG
- * smaller than the diagram (B6).
+ * smaller than the diagram.
  */
 export async function writeImageFields(
   rendering: Pick<DiagramRendering, 'writeImage'>,
@@ -321,7 +314,7 @@ export async function writeImageFields(
 }
 
 /**
- * A save request whose image shows the page chosen for it (F22, `imagePageId`) when it names no `imagePage` itself:
+ * A save request whose image shows the page chosen for it (`imagePageId`) when it names no `imagePage` itself:
  * that page's index in its XML (a page that is not there: the export page as before).
  */
 export function withChosenPage<R extends { readonly xml: string; readonly imagePage?: number; readonly imagePageId?: string | null }>(r: R): R {

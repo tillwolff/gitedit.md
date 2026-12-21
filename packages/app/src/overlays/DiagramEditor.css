@@ -1,4 +1,4 @@
-/* Diagram editor overlay (IMPLEMENTATION 3.9 "UX inside GitEdit"): almost the whole window, GitEdit header above the
+/* Diagram editor overlay: almost the whole window, GitEdit header above the
    draw.io frame. Scrim, border, radius and shadow follow the dialog style of @gitedit/ui. */
 
 .ge-diagram-scrim {
@@ -67,7 +67,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* F22: which page the image shows (multi-page .drawio.svg / .drawio.png only). */
+/* Which page the image shows (multi-page .drawio.svg / .drawio.png only). */
 .ge-diagram__image-page {
   display: inline-flex;
   flex-shrink: 1;

@@ -2,9 +2,9 @@ import { AxeBuilder } from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 
 /**
- * Smoke test and accessibility check of the built website (T20, NFR-11), served by `vite preview` with nginx.conf's
+ * Smoke test and accessibility check of the built website (NFR-11), served by `vite preview` with nginx.conf's
  * security headers (website.config.ts): every page loads under the production CSP with no error and nothing from
- * other servers, uses the bundled Geist fonts (T19), has working links, fits a phone, works with the keyboard and
+ * other servers, uses the bundled Geist fonts, has working links, fits a phone, works with the keyboard and
  * without JavaScript, and passes axe's WCAG 2.2 AA rules in light and dark.
  */
 
@@ -95,7 +95,7 @@ for (const { path, title } of PAGES) {
   });
 }
 
-test('uses the bundled Geist and Geist Mono fonts (T19)', async ({ page }) => {
+test('uses the bundled Geist and Geist Mono fonts', async ({ page }) => {
   const fonts: string[] = [];
   page.on('response', (response) => {
     if (response.url().endsWith('.woff2') && response.ok()) fonts.push(new URL(response.url()).pathname);

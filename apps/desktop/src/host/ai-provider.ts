@@ -20,6 +20,7 @@ import {
   type ProviderConfig,
 } from '@gitedit/ai';
 import type { AccountProviders } from './ai-account-providers';
+import { cancelled } from './ai-runtime-update';
 
 /**
  * The provider side of the AI features (FR-AI-29, FR-AI-33), in the host process: the API key never leaves it
@@ -58,7 +59,7 @@ export interface AiProviderOptions {
   readonly sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
 }
 
-export interface AiProvider {
+interface AiProvider {
   /** One streamed request; `onEvent` gets `retry`, `text`, `thinking`, `tool_use` and finally `done`. */
   stream(config: ProviderConfig, request: ModelRequest, signal: AbortSignal, onEvent: (event: ModelStreamEvent) => void): Promise<void>;
   models(config: ProviderConfig, signal?: AbortSignal): Promise<ModelInfo[]>;
@@ -478,10 +479,6 @@ export function createAiProvider(o: AiProviderOptions): AiProvider {
 }
 
 // ---------------------------------------------------------------------------------------------------- helpers
-
-function cancelled(): GitEditError {
-  return new GitEditError('CANCELLED', 'Stopped.');
-}
 
 /**
  * Models that never answer a chat: embeddings, speech, transcription, images, video, moderation and realtime audio

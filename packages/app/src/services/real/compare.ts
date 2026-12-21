@@ -1,9 +1,10 @@
+import { shortOid } from '@gitedit/text';
 import { basename, dirname, GitEditError, isGitEditError, type RelPath } from '@gitedit/platform';
 import { INDEX_REV, WORKTREE_REV, type CommitInfo, type FileChange } from '@gitedit/git';
-import { isMarkdownPath, type TreeNode, type TreeSnapshot } from '@gitedit/workspace';
+import { isMarkdownPath, isUnder, type TreeNode, type TreeSnapshot } from '@gitedit/workspace';
 import type { ChangedFile, ChangedTreeNode, CompareService, CompareSessionView, PageDiffView, RevisionSpec, RevisionSummary } from '../types';
 import { buildPageDiff, type DiffSide } from './gitDiff';
-import { docsRel, emptyTreeOid, isUnder, markdownTitle, treeTitle } from './gitHost';
+import { docsRel, emptyTreeOid, markdownTitle, treeTitle } from './gitHost';
 import type { GitCore } from './gitState';
 import { countLines } from './gitState';
 
@@ -49,7 +50,7 @@ export function createCompareService(core: GitCore): CompareService {
     label,
     branch,
     sha: c.oid,
-    shortSha: c.oid.slice(0, 7),
+    shortSha: shortOid(c.oid),
     subject: c.subject,
     authorName: c.author.name,
     date: c.author.date,
@@ -91,14 +92,14 @@ export function createCompareService(core: GitCore): CompareService {
       }
       case 'commit': {
         const c = await commitAt(await resolveRev(spec.sha));
-        return { kind: 'rev', sha: c.oid, summary: fromCommit(spec, c, spec.branch ?? c.oid.slice(0, 7), spec.branch ?? null) };
+        return { kind: 'rev', sha: c.oid, summary: fromCommit(spec, c, spec.branch ?? shortOid(c.oid), spec.branch ?? null) };
       }
       case 'parentOf': {
         const c = await commitAt(await resolveRev(spec.sha));
         const parent = c.parents[0];
         if (!parent) return { kind: 'rev', sha: emptyTreeOid(ctx.requireRepo().location.objectFormat), summary: pseudo(spec, 'Before the first commit') };
         const p = await commitAt(parent);
-        return { kind: 'rev', sha: p.oid, summary: fromCommit(spec, p, p.oid.slice(0, 7), null) };
+        return { kind: 'rev', sha: p.oid, summary: fromCommit(spec, p, shortOid(p.oid), null) };
       }
       case 'previous': {
         // The last committed version when the page has pending changes, else the version before the last commit.
@@ -196,10 +197,10 @@ export function createCompareService(core: GitCore): CompareService {
     await Promise.all(
       unknown.slice(0, MAX_TITLE_READS).map(async (f) => {
         const text = await (f.status === 'D' ? sideText(core, base, f.oldPath ?? f.path) : sideText(core, compare, f.path)).catch(() => null);
-        titles.set(f.path, await markdownTitle(text ?? '', f.path));
+        titles.set(f.path, await markdownTitle(text ?? '', f.path, ctx.pages));
       }),
     );
-    for (const f of unknown) if (!titles.has(f.path)) titles.set(f.path, await markdownTitle('', f.path));
+    for (const f of unknown) if (!titles.has(f.path)) titles.set(f.path, await markdownTitle('', f.path, ctx.pages));
     return titles;
   };
 
@@ -231,7 +232,7 @@ export function createCompareService(core: GitCore): CompareService {
       const [base0, compare] = await Promise.all([resolveSide(request.base), resolveSide(request.compare)]);
       const base = await branchBase(request.base, request.compare, base0, compare);
       const scope = request.scope ?? null;
-      const pathspec = scope && !isUnder(docsRoot, scope) ? [scope] : docsRoot ? [docsRoot] : [];
+      const pathspec = scope && !isUnder(scope, docsRoot) ? [scope] : docsRoot ? [docsRoot] : [];
       let changes = await changedFiles(base, compare, pathspec);
       if (scope) changes = changes.filter((c) => c.path === scope || c.oldPath === scope);
       changes = await untrackedCounts(changes, compare);
@@ -357,7 +358,7 @@ function invert(c: FileChange): FileChange {
  * node annotated with its change; changed files the current tree does not have (deleted pages, pages only on the
  * other revision) are inserted below their folder.
  */
-export function changedTree(tree: TreeSnapshot, files: readonly ChangedFile[]): ChangedTreeNode[] {
+function changedTree(tree: TreeSnapshot, files: readonly ChangedFile[]): ChangedTreeNode[] {
   const byPath = new Map(files.map((f) => [f.path, f]));
   const placed = new Set<string>();
   const annotate = (path: RelPath): Partial<ChangedTreeNode> => {

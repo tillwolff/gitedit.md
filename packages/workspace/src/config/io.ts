@@ -15,7 +15,7 @@ type ConfigFs = Pick<FileSystem, 'readFile' | 'readMany'>;
 /**
  * The bytes of `.gitedit/config.yml`: `null` when the file does not exist, `'too-large'` when it has more than
  * {@link MAX_CONFIG_FILE_BYTES}. The file is the repository's own and is read without being asked, so no more than
- * the limit and one byte is read of it (P4 of the review of the round 3 fixes): the host cuts at `maxBytes`, and the
+ * the limit and one byte is read of it: the host cuts at `maxBytes`, and the
  * one byte tells a larger file from one of exactly that size.
  */
 async function readConfigBytes(fs: ConfigFs, signal?: AbortSignal): Promise<Bytes | 'too-large' | null> {
@@ -49,7 +49,7 @@ export async function readConfigText(fs: ConfigFs, signal?: AbortSignal): Promis
 }
 
 /**
- * Reads and resolves the effective config (repo file + user overrides, REQUIREMENTS §12). A file of more than
+ * Reads and resolves the effective config (repo file + user overrides). A file of more than
  * {@link MAX_CONFIG_FILE_BYTES} is not used: the defaults apply, with a diagnostic.
  */
 export async function loadResolvedConfig(fs: ConfigFs, overrides: UserRepoOverrides = {}, signal?: AbortSignal): Promise<ResolvedConfig> {

@@ -1,6 +1,6 @@
 /*
  * GitEdit.md design tokens: the one source of truth for colour, type, spacing, radii, elevation and focus.
- * Values come from the "GitEdit MVP" boards (design-specs/*.md §2, §3, §7, §9).
+ * Values come from the "GitEdit MVP" boards.
  *
  * Rules
  * - The UI is black and white. Colour is used ONLY for diffs, git status, warnings and errors (and the merge

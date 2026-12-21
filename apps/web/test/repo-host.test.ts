@@ -95,7 +95,7 @@ describe('createRepoHost (the repo worker, files)', () => {
     await expect(remote.dictionaryRead('de-DE')).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });
 
-  it('installs a dictionary as a task: progress events, taskCancel stops it, a task id is used once (F57)', async () => {
+  it('installs a dictionary as a task: progress events, taskCancel stops it, a task id is used once', async () => {
     const o = await origin();
     const appData = await openIdbAppDataStore({ indexedDB: o.idb, keyRange: IDBKeyRange });
     const calls: string[] = [];
@@ -153,7 +153,7 @@ describe('createRepoHost (the repo worker, files)', () => {
     });
   });
 
-  it('does not read a config of more than a megabyte to look for its docs root (P4)', async () => {
+  it('does not read a config of more than a megabyte to look for its docs root', async () => {
     // Such a config is not used (`MAX_CONFIG_FILE_BYTES`): Setup asks for the docs root.
     const o = await origin({ '.gitedit/config.yml': `version: 1\nspaces:\n  - docs\n${'# comment\n'.repeat(110_000)}` });
     const { remote } = (await tab(o)).connect();
@@ -183,7 +183,7 @@ describe('createRepoHost (the repo worker, files)', () => {
     await expect(remote.fsReadFile(id, rel('.git/HEAD'))).rejects.toMatchObject({ code: 'OUTSIDE_WORKSPACE' });
     await expect(remote.fsWriteFile(id, rel('docs/.GIT/x'), enc(''))).rejects.toMatchObject({ code: 'OUTSIDE_WORKSPACE' });
     await expect(remote.fsRename(id, rel('README.md'), rel('.git/README.md'))).rejects.toMatchObject({ code: 'OUTSIDE_WORKSPACE' });
-    // Git calls name paths too (F58 security review, S3).
+    // Git calls name paths too.
     const bad = '.git/config' as RelPath;
     const git = remote as unknown as AppGitHostApi;
     await expect(git.gitMove(id, bad, rel('docs/config'))).rejects.toMatchObject({ code: 'OUTSIDE_WORKSPACE' });
@@ -334,7 +334,7 @@ describe('createRepoHost (the repo worker, files)', () => {
     expect(await remote.ping()).toMatchObject({ from: 'repo-host' });
   });
 
-  it('checks that the browser keeps files before a download, and again after a failed check (F58)', async () => {
+  it('checks that the browser keeps files before a download, and again after a failed check', async () => {
     const o = await origin();
     const real = o.root.getFileHandle.bind(o.root);
     // Like Playwright's WebKit on Windows: writes succeed and keep nothing.
@@ -390,9 +390,12 @@ describe('createRepoHost (the repo worker, files)', () => {
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
     const locks = o.locks;
-    // Only the writer lock is slow: the open lock every open takes (S1) is not the one asked for here.
+    // Only the writer lock is slow: the open lock every open takes is not the one asked for here.
     const slowLocks: LockManagerLike = {
-      request: async (name, options, callback) => (name.startsWith('gitedit:repo-writer:') && (await gate), locks.request(name, options, callback)),
+      request: async (name, options, callback) => {
+        if (name.startsWith('gitedit:repo-writer:')) await gate;
+        return locks.request(name, options, callback);
+      },
     };
     const t = await tab({ ...o, locks: slowLocks });
     const { remote } = t.connect();

@@ -1,4 +1,4 @@
-import type { ProblemSeverity } from '../types';
+import type { ProblemSeverity, Rect } from '../types';
 import { Popover } from './chrome';
 import { h, icon, type IconName } from './dom';
 import type { LiveProblem } from './problems';
@@ -10,12 +10,10 @@ import type { LiveProblem } from './problems';
  * move to the next / previous problem from inside it too.
  */
 
-type Rect = { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number };
-
 /** How the card was opened: `hover` cards close when the pointer leaves, `key` cards stay until dismissed. */
 export type CardVia = 'hover' | 'key';
 
-export interface ProblemCardHost {
+interface ProblemCardHost {
   navigate(dir: 1 | -1): void;
   fix(id: string, index: number): void;
   action(id: string, action: string): void;

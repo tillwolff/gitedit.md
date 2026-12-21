@@ -7,9 +7,10 @@ Typed RPC between the renderer, workers, the Electron main process and the host 
 
 | File | What it holds |
 | --- | --- |
-| `src/endpoints.ts` | `RpcEndpoint` adapters: `fromMessagePort` (DOM), `fromWorker`, `fromNodePort` (worker_threads), `fromElectronPort` (`MessagePortMain`), `fromElectronParentPort` (utilityProcess), `createLoopbackPair` (tests) |
+| `src/endpoints.ts` | `RpcEndpoint` adapters: `fromMessagePort` (DOM), `fromWorker`, `fromNodePort` (worker_threads), `fromElectronPort` (`MessagePortMain`), `createLoopbackPair` (tests) |
 | `src/rpc.ts` | `createRpc<Remote, Local>(endpoint, local, { name, timeout, validate })` returning `{ remote, notify, emit, on, closed, onClose, close }`; `transfer(value, transferables)` |
-| `src/switchable.ts` | `createSwitchableRpc({ name, waitMs })`: one connection over the rpcs attached one after another (B3: the desktop host restarted after a crash). Calls go to the open rpc or wait for the next `attach` (30 s, an AbortSignal, or `fail`); listeners stay across rpcs; `onDisconnect`, `onReconnect`; calls running when an rpc closed are not sent again |
+| `src/switchable.ts` | `createSwitchableRpc({ name, waitMs })`: one connection over the rpcs attached one after another (the desktop host restarted after a crash, NFR-05). Calls go to the open rpc or wait for the next `attach` (30 s, an AbortSignal, or `fail`); listeners stay across rpcs; `onDisconnect`, `onReconnect`; calls running when an rpc closed are not sent again |
+| `src/abort.ts` | Internal: `isAbortSignal`, shared by the rpc and the switchable rpc |
 | `src/index.ts` | `PingApi`, `PingResult`, `createPingHandler` (the smoke-test API every process exposes) |
 
 Behaviour:
@@ -31,8 +32,8 @@ Electron nor DOM typings at runtime.
 
 ## Requirements
 
-Supports NFR-03 (work off the main thread), NFR-07 (validated host boundary) and the cancellation convention of
-IMPLEMENTATION 2.5. IMPLEMENTATION 2.3 "Processes and threads".
+Supports NFR-03 (work off the main thread), NFR-07 (validated host boundary) and the cancellation convention
+(`AbortSignal` last, `CANCELLED`).
 
 ## Tests
 

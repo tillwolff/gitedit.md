@@ -25,7 +25,7 @@ import { WebIdentityForm } from './WebIdentityForm';
 import '../../ai/ai.css';
 
 /**
- * The commit form (Changes.md §2.1 d; FR-GIT-02, FR-GIT-03, FR-GIT-05, FR-GIT-12, FR-GIT-15): message (prefilled from
+ * The commit form (FR-GIT-02, FR-GIT-03, FR-GIT-05, FR-GIT-12, FR-GIT-15): message (prefilled from
  * the commit template), "Add Signed-off-by", the identity/hook line, "Commit N files" and "Commit & push".
  *
  * When the commit holds changes still marked as an AI's (FR-AI-27), "Add Assisted-by: GitEdit.md" names each AI
@@ -38,7 +38,7 @@ import '../../ai/ai.css';
  * nothing to commit; protected branch ("Start a change"); missing identity (in the web app, Name and Email fields that
  * save them in the browser); operation in progress.
  *
- * Above the buttons, the summary before a commit (F32, Q-49, D-55): the pages the commit takes are checked in the
+ * Above the buttons, the summary before a commit (Q-49, D-55): the pages the commit takes are checked in the
  * background ("2 broken links and 1 possible secret in the pages you are committing", Show problems). It only warns,
  * unless the repository's `checks.json` lists rules in `commit.block` (Settings → Checks "Stop commits with a possible
  * secret"): their problems disable Commit. Commit checks the files as they are now first ("Checking pages…").
@@ -455,7 +455,7 @@ export function CommitForm({ changes }: { readonly changes: ChangesView | null }
 }
 
 /**
- * The summary before a commit (F32, D-55) under the form's notes: "Checking…" during the first check, then one line
+ * The summary before a commit (D-55) under the form's notes: "Checking…" during the first check, then one line
  * (nothing when the commit takes no page). While the files are checked again the last result stays.
  */
 function CommitChecksNote({ state }: { readonly state: CommitChecksState }) {

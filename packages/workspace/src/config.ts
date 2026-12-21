@@ -1,5 +1,6 @@
 import { compileGlobs, GitEditError, GLOB_OVER_BUDGET, globBudget, globWarning, type RelPath } from '@gitedit/platform';
 import { LineCounter, stringify, isMap, isScalar, isSeq, type Document } from 'yaml';
+import { isHighSurrogate } from '@gitedit/text';
 import {
   configFileTooLarge,
   MAX_CONFIG_FILE_BYTES,
@@ -25,7 +26,7 @@ export {
 };
 
 /**
- * Repository configuration `.gitedit/config.yml` (REQUIREMENTS §12) and the user override layer.
+ * Repository configuration `.gitedit/config.yml` and the user override layer.
  *
  * Rules:
  * - Missing keys fall back to {@link DEFAULT_REPO_CONFIG}; the app works with no config file at all.
@@ -34,10 +35,10 @@ export {
  * - The file is parsed with `yaml` (never evaluated); unknown keys are kept and reported as `info` diagnostics.
  * - Invalid values never crash: each one becomes a `warning` diagnostic (with its line when known) and the default
  *   stays. A file that is not valid YAML gives an `error` diagnostic and the defaults.
- * - Writes splice the source text (yaml node ranges) so unrelated lines stay byte-identical (IMPLEMENTATION 3.8).
- * - Validation is hand-written (no Ajv/`new Function`, CSP); it covers every key of REQUIREMENTS §12.
- * - The file is the repository's own and is read without being asked, so what it can cost has limits (P4 of the review
- *   of the round 3 fixes): a file of more than a megabyte is not used at all ({@link MAX_CONFIG_FILE_BYTES}), a list
+ * - Writes splice the source text (yaml node ranges) so unrelated lines stay byte-identical.
+ * - Validation is hand-written (no Ajv/`new Function`, CSP); it covers every key.
+ * - The file is the repository's own and is read without being asked, so what it can cost has limits:
+ *   a file of more than a megabyte is not used at all ({@link MAX_CONFIG_FILE_BYTES}), a list
  *   has at most {@link MAX_CONFIG_LIST_ENTRIES} entries, and the patterns of `include` and `exclude` together have
  *   the `MAX_GLOB_CHARACTERS` of `@gitedit/platform`. Each of them is a diagnostic.
  */
@@ -114,7 +115,7 @@ export interface RepoConfig {
   };
 }
 
-/** Defaults exactly as in REQUIREMENTS §12 (with `spaces` defaulting to the repo root). */
+/** The defaults (with `spaces` defaulting to the repo root). */
 export const DEFAULT_REPO_CONFIG: RepoConfig = deepFreeze({
   version: 1,
   spaces: [{ name: 'Docs', root: '' }],
@@ -148,7 +149,7 @@ export const DEFAULT_REPO_CONFIG: RepoConfig = deepFreeze({
 export const REPO_CONFIG_PATH: RelPath = '.gitedit/config.yml';
 
 /** What the diagnostics say about a file of more than {@link MAX_CONFIG_FILE_BYTES}. */
-export const CONFIG_FILE_TOO_LARGE = 'The config file is larger than 1 MB, so it is not used; the defaults are used.';
+const CONFIG_FILE_TOO_LARGE = 'The config file is larger than 1 MB, so it is not used; the defaults are used.';
 
 /** Per-user overrides stored in app data (never in the repo). */
 export interface UserRepoOverrides {
@@ -220,8 +221,7 @@ const nonEmptyString: Check = (value, pointer, diagnostics) => {
 /** `text` whole up to `max` characters, else its first `max` and `…` (never half of a pair of surrogates). */
 function startOf(text: string, max: number): string {
   if (text.length <= max) return text;
-  const last = text.charCodeAt(max - 1);
-  return `${text.slice(0, last >= 0xd800 && last <= 0xdbff ? max - 1 : max)}…`;
+  return `${text.slice(0, isHighSurrogate(text.charCodeAt(max - 1)) ? max - 1 : max)}…`;
 }
 
 /**
@@ -366,7 +366,7 @@ const versionCheck: Check = (value, pointer, diagnostics) => {
   return { ok: true, value: 1 };
 };
 
-/** Value checks by JSON pointer (every key of REQUIREMENTS §12). Keys without an entry are type-checked only. */
+/** Value checks by JSON pointer. Keys without an entry are type-checked only. */
 const CHECKS: Readonly<Record<string, Check>> = {
   '/version': versionCheck,
   '/spaces': spacesCheck,
@@ -499,7 +499,7 @@ function writtenIndex(written: unknown, used: number): number {
   return used;
 }
 
-/** Resolves repo config + user overrides into the effective config (REQUIREMENTS §12 layering). */
+/** Resolves repo config + user overrides into the effective config. */
 export function resolveConfig(input: RepoConfigInput | null | undefined, overrides: UserRepoOverrides = {}, fileExists = input != null): ResolvedConfig {
   const { config, diagnostics } = mergeWithDefaults(input);
   return layer(config, overrides, fileExists, diagnostics, hasSpaces(input));
@@ -534,7 +534,7 @@ function hasSpaces(input: RepoConfigInput | null | undefined): boolean {
  * defaults apply); invalid values give `warning`s with line numbers. A text of more than
  * {@link MAX_CONFIG_FILE_BYTES} is not parsed: one `error` diagnostic and `input: null`.
  *
- * How much the file can make be said is bounded (R3-16), in number and in length. In number: the reader ends at the
+ * How much the file can make be said is bounded, in number and in length. In number: the reader ends at the
  * YAML error after its hundredth with one that says so (`The file has more than 100 YAML errors and is not read to
  * its end`), it makes a hundred YAML warnings and one that says there are more, {@link mergeWithDefaults} hands out
  * a hundred notes, and the settings and {@link MAX_CONFIG_LIST_ENTRIES} bound the warnings about values. In length:
@@ -545,7 +545,7 @@ function hasSpaces(input: RepoConfigInput | null | undefined): boolean {
  * or a mapping is kept under the text the YAML library prints for it: up to about ten times the key in the file
  * (four levels of keys, 10 million characters for a megabyte), to which the reader's count of the directives lets a
  * `%TAG` line add about a million more. Without that count the handle was written out for every tag in such a key,
- * 508 MB for a megabyte, R3-17.)
+ * 508 MB for a megabyte.)
  */
 export function parseRepoConfig(text: string): { input: RepoConfigInput | null; diagnostics: ConfigDiagnostic[] } {
   if (configFileTooLarge(text)) return { input: null, diagnostics: [{ severity: 'error', pointer: '', message: CONFIG_FILE_TOO_LARGE }] };

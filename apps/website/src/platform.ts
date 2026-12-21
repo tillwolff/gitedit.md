@@ -10,7 +10,7 @@
  * - iPadOS Safari pretends to be a Mac; touch points give it away.
  */
 
-export type Os = 'windows' | 'macos' | 'linux';
+type Os = 'windows' | 'macos' | 'linux';
 export type Arch = 'x64' | 'arm64';
 
 /** What `main.ts` reads from `navigator`. Every field except `userAgent` is optional. */
@@ -26,7 +26,7 @@ export interface PlatformHints {
   readonly maxTouchPoints?: number | undefined;
 }
 
-export interface DetectedPlatform {
+interface DetectedPlatform {
   /** `null` for phones, tablets, ChromeOS and anything unknown: no desktop build to recommend. */
   readonly os: Os | null;
   /** `null` when the browser does not tell us reliably. */

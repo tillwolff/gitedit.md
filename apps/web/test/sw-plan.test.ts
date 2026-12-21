@@ -12,12 +12,12 @@ describe('planFetch (the service worker, offline after one visit)', () => {
     expect(planFetch(req(`${ORIGIN}/demo`, { mode: 'navigate' }), ORIGIN, PRECACHE)).toBe('shell');
   });
 
-  it('leaves the licence texts to the server, so offline they never open as the app (F58)', () => {
+  it('leaves the licence texts to the server, so offline they never open as the app', () => {
     expect(planFetch(req(`${ORIGIN}/licenses/THIRD-PARTY-NOTICES.txt`, { mode: 'navigate' }), ORIGIN, PRECACHE)).toBe('passthrough');
     expect(planFetch(req(`${ORIGIN}/licenses/LICENSE.txt`), ORIGIN, PRECACHE)).toBe('passthrough');
   });
 
-  it('leaves the spelling dictionaries to the server and the repo worker: never cached, never the app (F57)', () => {
+  it('leaves the spelling dictionaries to the server and the repo worker: never cached, never the app', () => {
     expect(planFetch(req(`${ORIGIN}/dictionaries/dictionary-de@3.0.0/index.dic`), ORIGIN, PRECACHE)).toBe('passthrough');
     expect(planFetch(req(`${ORIGIN}/dictionaries/dictionary-de@3.0.0/license`, { mode: 'navigate' }), ORIGIN, PRECACHE)).toBe('passthrough');
   });
@@ -29,7 +29,7 @@ describe('planFetch (the service worker, offline after one visit)', () => {
     expect(planFetch(req(`${ORIGIN}/manifest.webmanifest`), ORIGIN, PRECACHE)).toBe('cache-first');
   });
 
-  it('never caches a URL with a query: a document could fill the storage with ?1, ?2, … (F58 review, W1)', () => {
+  it('never caches a URL with a query: a document could fill the storage with ?1, ?2, …', () => {
     expect(planFetch(req(`${ORIGIN}/assets/index-abc.js?1`), ORIGIN, PRECACHE)).toBe('passthrough');
     expect(planFetch(req(`${ORIGIN}/manifest.webmanifest?x`), ORIGIN, PRECACHE)).toBe('passthrough');
     // A bare `?` is an empty query to the URL parser, but another key to the Cache API.
@@ -53,7 +53,7 @@ describe('staleCaches', () => {
     expect(staleCaches([cacheName('v1'), current], current, 1)).toEqual([cacheName('v1')]);
   });
 
-  it('keeps only the newest older one while other tabs are open, which may still run it (W3)', () => {
+  it('keeps only the newest older one while other tabs are open, which may still run it', () => {
     expect(staleCaches([cacheName('v1'), cacheName('v2')], cacheName('v2'), 2)).toEqual([]);
     expect(staleCaches([cacheName('v0'), 'other', cacheName('v1'), cacheName('v2')], cacheName('v2'), 3)).toEqual([cacheName('v0')]);
     expect(isAppCache(cacheName('v1'))).toBe(true);

@@ -1,6 +1,6 @@
 /*
- * Shared diff views (Changes.md §2.2, Compare.md §2.2). Colour only for diffs: every tint comes from the
- * `--ge-diff-*` tokens (light + dark). Class prefix `ge-dv-`.
+ * Shared diff views. Colour only for diffs: every tint comes from the `--ge-diff-*` tokens (light + dark). Class prefix
+ * `ge-dv-`.
  */
 
 /* ------------------------------------------------------------------------------------------------ panel + header */
@@ -111,6 +111,7 @@
   flex-grow: 1;
   min-height: 0;
   overflow: auto;
+  scrollbar-gutter: stable;
   position: relative;
 }
 .ge-dv-body:focus-visible {
@@ -311,7 +312,7 @@
   border-radius: 5px;
   background: var(--ge-surface-code);
 }
-/* A changed code span or image chip: the box itself takes the word tint (F50), not a thin rim around it. */
+/* A changed code span or image chip: the box itself takes the word tint, not a thin rim around it. */
 .ge-dv-seg--box {
   padding: 0;
   background: none;

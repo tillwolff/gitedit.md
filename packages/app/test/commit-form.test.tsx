@@ -8,7 +8,7 @@ import { createMockServices, type MockAppServices } from '../src/services/mock';
 import type { ChangeMarksSummary, ChangesView } from '../src/services/types';
 
 /**
- * The commit form's message (Changes.md §2.1 d; FR-GIT-02): prefilled from the commit template, which follows what is
+ * The commit form's message (FR-GIT-02): prefilled from the commit template, which follows what is
  * staged. A template that changes while the user is in the message keeps out of their way.
  */
 let services: MockAppServices | null = null;
@@ -169,7 +169,7 @@ describe('the committed result', () => {
   });
 });
 
-describe('the summary before a commit (F32, D-55)', () => {
+describe('the summary before a commit (D-55)', () => {
   /** Changes with these pages staged (or unstaged when `staged` is false). */
   const changesOf = (paths: readonly string[], staged = true): ChangesView => {
     const rows = paths.map((path) => ({ path, status: 'M', isAsset: false }));

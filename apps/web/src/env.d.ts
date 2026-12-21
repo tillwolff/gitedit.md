@@ -1,7 +1,7 @@
 /**
  * The build variables the web app reads (`import.meta.env`). Read them with dot access only: Vite then replaces just
  * that key, while bracket access inlines the whole environment, every `VITE_*` variable of the build machine included,
- * which would publish them and make builds depend on them (F58, reproducible builds).
+ * which would publish them and make builds depend on them (reproducible builds).
  */
 interface ImportMetaEnv {
   /** The relay (`repo/relay-url.ts`); `pnpm ship:web` sets the channel's. */

@@ -1,5 +1,5 @@
 /**
- * Adversarial integration tests (review pass): FR-GIT-11..15 safety and correctness against real git. Each test
+ * Adversarial integration tests: FR-GIT-11..15 safety and correctness against real git. Each test
  * names the scenario it guards; most were written to reproduce a bug before it was fixed.
  */
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
@@ -565,7 +565,7 @@ describe('checkout --stash when the switch fails', () => {
   });
 });
 
-describe('pure parsing edge cases found in review', () => {
+describe('pure parsing edge cases', () => {
   it('classifies only held locks as LOCKED; unstorable ref names and ssh signing failures get their own codes', async () => {
     const { classifyGitFailure, isLockHeld } = await import('../src/index');
     const held = "fatal: Unable to create 'C:/r/.git/index.lock': File exists.\n\nAnother git process seems to be running";

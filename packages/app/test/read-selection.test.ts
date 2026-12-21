@@ -499,7 +499,7 @@ describe('Read mode selection → Markdown range (FR-AI-44)', () => {
       expect(readSelectionIn(article2)?.shown).toBe('it:\nx2\nthe x');
     });
 
-    it('a MathJax formula (F26: KaTeX rejects it) shows its MathML text, without the TeX, and is placed whole', async () => {
+    it('a MathJax formula (KaTeX rejects it) shows its MathML text, without the TeX, and is placed whole', async () => {
       const page = 'Boxed $\\bbox[2px]{y}$ here.\n';
       const article = await renderMath(page);
       const formula = article.querySelector('.ge-math')!;

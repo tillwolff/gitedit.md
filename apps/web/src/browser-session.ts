@@ -1,8 +1,8 @@
 import type { LockManagerLike } from '@gitedit/platform-web';
 
 /**
- * Whether the browser session is new (F58 review, T1): "Stay signed in on this browser" off means the GitHub sign-in
- * ends when the browser closes, not only after 8 hours. Three signs tell a running session from a new one:
+ * Whether the browser session is new: "Stay signed in on this browser" off means the GitHub sign-in ends when the browser
+ * closes, not only after 8 hours. Three signs tell a running session from a new one:
  *
  * - a session cookie (`continuesBrowserSession`), set by the first page of the session: browsers drop it when they
  *   close, and keep it when only the app's tabs close (a bookmark opened later continues the session);
@@ -13,27 +13,19 @@ import type { LockManagerLike } from '@gitedit/platform-web';
  * Without any of them, this tab is the first of a new browser session. A browser that restores its tabs restores the
  * cookie and `sessionStorage` too, and so continues the session, as it does for every site's session cookies.
  *
- * The lock alone picked the wrong tab when two tabs opened together after a restart (round 3 review, R3-5): the first
- * page found no cookie and set it, the second page found it, and when the second tab's worker started first, the one
- * tab that held the lock was told "continuing" and the one that knew better was not the first. The sign-in then
- * outlived the browser. So where the cookie works, the page that finds the session new says when
- * ({@link BrowserSession.startedAt}), and its worker ends every such sign-in saved before that moment even when it is
- * not the first tab; a sign-in another tab makes in the new session is younger and stays ({@link endsSessionSignIns}).
+ * The lock alone can pick the wrong tab when two tabs open together after a restart: the first page sets the cookie,
+ * the second finds it, and when the second tab's worker starts first, the tab that holds the lock is told "continuing".
+ * So where the cookie works, the page that finds the session new says when ({@link BrowserSession.startedAt}), and its
+ * worker ends every sign-in saved before that moment even when it is not the first tab; a sign-in made in the new
+ * session is younger and stays ({@link endsSessionSignIns}). The worker reads the sign-ins when it starts, so what the
+ * first tab ends is what was stored then.
  *
- * The worker reads the sign-ins when it starts (once the page's first message is in), not when the page first asks:
- * what the first tab ends is what was stored when it started. A sign-in another tab makes later in the session stays,
- * also when that read failed and is tried again ({@link endsSessionSignIns}).
- *
- * What this does not do. The page marks the session when it loads, and only that load says the session is new: a page
- * that is closed, reloaded or left before its worker has started and read the sign-ins leaves the sign-in until its 8
- * hours are over. That is a moment when the app comes from the service worker's cache, and as long as the load on a
- * slow first load after an update. The tab's mark counts before the cookie: a tab the browser brings back with its
- * `sessionStorage` but without the session cookie continues the session. In a browser that restores its last session
- * with its session cookies (above) the sign-in ends only with its 8 hours. Clearing the cookie while the app is open
- * in another tab ends the sign-in in every tab the next time a tab opens. And none of this is a barrier against
- * somebody who uses the browser's developer tools on this profile: the sign-in is still stored (encrypted) until a
- * tab removes it, and whoever sets the cookie by hand continues the session. It keeps the next person who simply
- * opens the app from being signed in.
+ * Limits: a page closed or reloaded before its worker read the sign-ins leaves the sign-in until its 8 hours are over,
+ * and so does a browser that restores its session cookies. The tab's mark counts before the cookie: a tab restored with
+ * its `sessionStorage` but without the session cookie continues the session. Clearing the cookie while the app is open
+ * in another tab ends the sign-in in every tab the next time a tab opens. This is no barrier against somebody with the
+ * browser's developer tools on this profile: the sign-in stays stored (encrypted) until a tab removes it, and whoever
+ * sets the cookie by hand continues the session. It keeps the next person who simply opens the app from being signed in.
  */
 
 /** The `sessionStorage` key this tab sets on its first load. */
@@ -43,9 +35,9 @@ export const BROWSER_SESSION_KEY = 'gitedit:browser-session';
 export const BROWSER_SESSION_COOKIE = 'gitedit-session';
 
 /** The Web Lock every repo worker holds (shared) while it runs. */
-export const BROWSER_SESSION_LOCK = 'gitedit:browser-session';
+const BROWSER_SESSION_LOCK = 'gitedit:browser-session';
 
-export interface BrowserSessionEnv {
+interface BrowserSessionEnv {
   /** The tab's `sessionStorage`; `null` where it is blocked or missing. */
   readonly storage: Pick<Storage, 'getItem' | 'setItem'> | null;
   /** `document`, for its cookie; `null` where there is none. */
@@ -130,7 +122,7 @@ export async function firstTabOfBrowserSession(locks: LockManagerLike | null | u
  * - No other tab is open and the page found the session new (by its cookie, or by the tab's mark where the cookie is
  *   blocked): all of them. This case asks no clock, so a clock set back since the sign-in changes nothing.
  * - Another tab's worker started first, but this tab's page found the session new by its cookie: every such sign-in
- *   saved before that moment (round 3 review, R3-5). This compares two readings of the clock; `accounts.ts` also ends a
+ *   saved before that moment. This compares two readings of the clock; `accounts.ts` also ends a
  *   sign-in whose time has not come yet, which is what a clock set back leaves.
  * - The first case again, but the read at the start failed (storage trouble) and is tried again (`triedAt`: when the
  *   first try began): other tabs may have opened and signed in since, so "all of them" would take their sign-in too.

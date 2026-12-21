@@ -1,5 +1,6 @@
 import type { PressHint } from '@gitedit/ui';
 import type { TreeSnapshot } from '@gitedit/workspace';
+import { isPageLevel } from '../../services/checksCompare';
 import { agoLabel } from '../../services/format';
 import type { CheckScope, ChecksState, ProblemCategory, ProblemSeverity, ProblemView } from '../../services/types';
 import { nodeIdForPath } from '../../tree/model';
@@ -32,7 +33,7 @@ export const CATEGORY_OPTIONS: readonly { readonly id: CategoryFilter; readonly 
   { id: 'safety', label: 'Safety' },
 ];
 
-export interface PanelFilters {
+interface PanelFilters {
   /** `This page`: the page on screen; `null` = all pages. */
   readonly page: string | null;
   readonly category: CategoryFilter;
@@ -40,7 +41,7 @@ export interface PanelFilters {
 }
 
 /** The problems of one page, in document order (the list's group). */
-export interface ProblemGroup {
+interface ProblemGroup {
   readonly page: string;
   readonly title: string;
   readonly problems: readonly ProblemView[];
@@ -59,7 +60,7 @@ export interface PanelView {
 }
 
 /** True when no severity toggle is pressed (every severity shows). */
-export function showsAllSeverities(f: SeverityFilter): boolean {
+function showsAllSeverities(f: SeverityFilter): boolean {
   return !f.error && !f.warning && !f.info;
 }
 
@@ -116,7 +117,7 @@ export type ProblemRow =
       readonly size: number;
     };
 
-export const pageRowKey = (page: string) => `page:${page}`;
+const pageRowKey = (page: string) => `page:${page}`;
 export const problemRowKey = (id: string) => `problem:${id}`;
 
 /** The rows of the list: every page, followed by its problems unless the page is collapsed. */
@@ -133,11 +134,6 @@ export function rowsOf(groups: readonly ProblemGroup[], collapsed: ReadonlySet<s
   return rows;
 }
 
-/** Page-level problems (a missing dictionary) have no position in the text. */
-export function isPageLevel(p: Pick<ProblemView, 'from' | 'to' | 'quote'>): boolean {
-  return p.from === 0 && p.to === 0 && p.quote.exact === '';
-}
-
 /** `Ln 18`; empty for page-level problems. */
 export function lineLabel(p: ProblemView): string {
   return isPageLevel(p) ? '' : `Ln ${p.line}`;
@@ -148,12 +144,7 @@ export function listMessage(message: string): string {
   return message.endsWith('.') && !message.endsWith('..') ? message.slice(0, -1) : message;
 }
 
-/** A page path as the panel shows it: relative to the docs root (`guides/deploy.md`). */
-export function displayPath(page: string, docsRoot: string): string {
-  return docsRoot && page.startsWith(`${docsRoot}/`) ? page.slice(docsRoot.length + 1) : page;
-}
-
-export const SEVERITY_NAME: { readonly [S in ProblemSeverity]: string } = { error: 'Error', warning: 'Warning', info: 'Info' };
+const SEVERITY_NAME: { readonly [S in ProblemSeverity]: string } = { error: 'Error', warning: 'Warning', info: 'Info' };
 /** Accessible names of the severity toggles' icons ("Errors 2"). */
 export const SEVERITY_PLURAL: { readonly [S in ProblemSeverity]: string } = { error: 'Errors', warning: 'Warnings', info: 'Info' };
 
@@ -199,7 +190,7 @@ export function pageTitleOf(tree: TreeSnapshot | null, path: string): string {
 }
 
 /** Number of pages with listed problems. */
-export function pagesWithProblems(problems: readonly ProblemView[]): number {
+function pagesWithProblems(problems: readonly ProblemView[]): number {
   return new Set(problems.map((p) => p.page)).size;
 }
 
@@ -208,8 +199,7 @@ export function pagesWithProblems(problems: readonly ProblemView[]): number {
 /** What "Run checks" checks (the panel's split button; the footer menu offers `page` and `all`). */
 export type RunScope = 'all' | 'page' | 'branch';
 
-export const RUN_SCOPE_LABEL: { readonly [S in RunScope]: string } = { all: 'All pages', page: 'This page', branch: 'Pages changed on this branch' };
-/** The split button's menu half shows the choice in short. */
+/** Run scope labels, short enough for the split button's menu half. */
 export const RUN_SCOPE_SHORT: { readonly [S in RunScope]: string } = { all: 'All pages', page: 'This page', branch: 'Changed pages' };
 
 /** The service scope of a run; `null` for "This page" when no page is on screen. */
@@ -297,7 +287,7 @@ export function autofixResult(r: { readonly fixed: number; readonly skipped: num
 
 /** The panel's height limits (FR-CHECK-05): at least 160 px, at most 70 % of the window; 280 by default. */
 export const PANEL_MIN_HEIGHT = 160;
-export const PANEL_MAX_FRACTION = 0.7;
+const PANEL_MAX_FRACTION = 0.7;
 export const PANEL_DEFAULT_HEIGHT = 280;
 
 /** The largest panel height for a window this tall (never below the minimum). */

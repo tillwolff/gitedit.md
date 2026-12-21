@@ -1,10 +1,10 @@
 import type { ChangedFile, ChangedTreeNode } from '../../services/types';
 
 /**
- * Pure helpers of the Compare left panel (Compare.md §2.1, §4; FR-DIFF-03, FR-DIFF-12, FR-TREE-10).
+ * Pure helpers of the Compare left panel (FR-DIFF-03, FR-DIFF-12, FR-TREE-10).
  */
 
-export interface ChangedTreeRowView {
+interface ChangedTreeRowView {
   readonly node: ChangedTreeNode;
   readonly depth: number;
   readonly hasChildren: boolean;
@@ -12,7 +12,7 @@ export interface ChangedTreeRowView {
 }
 
 /**
- * The tree rows (Compare.md "Tree-row rules", the board's `walk`):
+ * The tree rows (the board's `walk`):
  * - `showUnchanged = false`: only changed nodes (own status, or a changed descendant), changed folders open;
  * - `showUnchanged = true`: every node; unchanged nodes are dimmed and unchanged folders stay collapsed.
  * `toggled` flips a folder's default open state (the user pressed its chevron). A node has children only when some are
@@ -50,7 +50,7 @@ export function fileGroups(files: readonly ChangedFile[]): { readonly title: 'Pa
   return [...(pages.length ? [{ title: 'Pages' as const, files: pages }] : []), ...(assets.length ? [{ title: 'Assets' as const, files: assets }] : [])];
 }
 
-/** `6 files changed across 3 commits` (Compare.md §6 template); pseudo revisions have no commit count. */
+/** `6 files changed across 3 commits`; pseudo revisions have no commit count. */
 export function compareSummary(fileCount: number, commitCount: number): string {
   const files = `${fileCount} ${fileCount === 1 ? 'file' : 'files'} changed`;
   return commitCount > 0 ? `${files} across ${commitCount} ${commitCount === 1 ? 'commit' : 'commits'}` : files;

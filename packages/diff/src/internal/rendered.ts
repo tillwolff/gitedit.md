@@ -1,5 +1,5 @@
 /**
- * Rendered diff engine core (IMPLEMENTATION 3.6 steps 2-4): block trees → alignment → diff nodes with details →
+ * Rendered diff engine core (steps 2-4): block trees → alignment → diff nodes with details →
  * moves. DOM-free; runs in the markdown worker.
  */
 import { throwIfAborted } from '@gitedit/platform';
@@ -11,7 +11,7 @@ import { codeLines } from './code';
 import { diffTokens, sideTokens, tokenize } from './inline';
 import { diffTables, sideTable } from './table';
 
-export interface EngineOptions {
+interface EngineOptions {
   readonly ignoreWhitespace: boolean;
   readonly theta: number;
   readonly signal?: AbortSignal;

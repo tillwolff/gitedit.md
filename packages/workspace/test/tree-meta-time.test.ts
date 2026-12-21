@@ -3,7 +3,7 @@ import { extractPageMeta, type MetaProfile } from '../src/index';
 import { MAX_FULL_PARSED_FRONT_MATTER, MAX_TITLE_SOURCE } from '../src/tree/meta';
 
 /**
- * What the start of one page can cost the page tree (R3-14). The tree reads the first 64 KB of every page of a
+ * What the start of one page can cost the page tree. The tree reads the first 64 KB of every page of a
  * repository when the repository opens, and a page is text somebody else may have written. Each shape here took
  * time that grew with the square of its length (or faster): seconds for one page.
  *
@@ -29,7 +29,7 @@ function metaWithin(limit: number, text: string, profile: MetaProfile = P): Retu
 
 const SPACES = ' '.repeat(64_000);
 
-describe('a line with a long run of spaces at the start of a page (R3-14)', () => {
+describe('a line with a long run of spaces at the start of a page', () => {
   // Before: 1.7 to 3.4 s for each heading (two expressions that tried the rest of the line from every space of the
   // run), 0.8 to 3.4 s for each front matter value. Measured now: 1 ms or less.
   it.each([
@@ -60,7 +60,7 @@ describe('a line with a long run of spaces at the start of a page (R3-14)', () =
   });
 });
 
-describe('a long heading at the start of a page (R3-14)', () => {
+describe('a long heading at the start of a page', () => {
   // The heading's text went to the Markdown parser whole, to lose its inline markup, and the parser takes the square
   // of the length of one run of inline text for these shapes: half a minute for some at 64,000 characters. Now the
   // tree hands it the first 256 characters. Each shape is read first at the length at which the old code took 1 to
@@ -151,7 +151,7 @@ describe('a long heading at the start of a page (R3-14)', () => {
   });
 });
 
-describe('a page of headings without any text (R3-14)', () => {
+describe('a page of headings without any text', () => {
   it('finds the title after 40,000 of them at once', () => {
     // Before: every one of them went to the Markdown parser, about 40 µs each: 0.5 s for the 10,000 that fit into the
     // first 64 KB of a page, 1.8 s for these (four times the head, so that the old code is far over the limit).
@@ -161,7 +161,7 @@ describe('a page of headings without any text (R3-14)', () => {
   });
 });
 
-describe('front matter of many keys at the start of a page (R3-14)', () => {
+describe('front matter of many keys at the start of a page', () => {
   // 12,000 keys of three letters fit into the 64 KB the tree reads of a page. A mapping inside the front matter sends
   // the tree past its own scanner of `key: value` lines to the YAML parser, whose check for a key written twice held
   // every key against all keys before it: about a second for one such page (7 to 9 s for the eight here). The YAML
@@ -206,7 +206,7 @@ describe('front matter of many keys at the start of a page (R3-14)', () => {
   });
 });
 
-describe('front matter that costs the YAML reader more than its length (R3-14, review of pull request 160)', () => {
+describe('front matter that costs the YAML reader more than its length', () => {
   it('reads 100 aliases at once when half of them stand inside 50 anchored values, one in the other', () => {
     // Inside the limit of 100 aliases, and 5.7 s for this one page before: the YAML library's guard against aliases
     // that multiply walked the front matter for every alias inside every anchored value. Under the 8 KB the tree
@@ -232,8 +232,8 @@ describe('front matter that costs the YAML reader more than its length (R3-14, r
   });
 
   // A mistake in every line: the library made an error object for each, 0.4 to 1.1 s for one page of 64 KB (0.1 s
-  // since the reader ends at the hundred and first, R3-16). The tree does not hand the YAML reader more than 8 KB.
-  // Four pages each, so that the code before R3-14 is far over the limit (1.6 to 4.4 s). Measured now: 3 ms for the four.
+  // since the reader ends at the hundred and first). The tree does not hand the YAML reader more than 8 KB.
+  // Four pages each, so that the earlier code is far over the limit (1.6 to 4.4 s). Measured now: 3 ms for the four.
   const lines = (line: string): string => `---\n? x\n${`${line}\n`.repeat(Math.floor(63_000 / (line.length + 1)))}---\n# Heading\n`;
   it.each([
     ['a comma', lines(',')],
@@ -250,9 +250,9 @@ describe('front matter that costs the YAML reader more than its length (R3-14, r
     expect(title).toBe('Heading');
   });
 
-  // Keys that are mappings or sequences, inside one another, in the five ways of the second review of pull request
-  // 160: the library printed every such key with all that is in it, at every level. 600 characters took 2 s for one
-  // page, 1 KB 17 s, 2 KB did not end. Measured now: 2 ms for the four pages.
+  // Keys that are mappings or sequences, inside one another, in five ways: the library printed every such key with all
+  // that is in it, at every level. 600 characters took 2 s for one page, 1 KB 17 s, 2 KB did not end. Measured now: 2 ms
+  // for the four pages.
   const keysInKeys: readonly (readonly [string, (n: number) => string])[] = [
     ['? ? ? a', (n) => `${'? '.repeat(n)}a`],
     ['? {{{a}}}', (n) => `? ${'{'.repeat(n)}a${'}'.repeat(n)}`],
@@ -281,7 +281,7 @@ describe('front matter that costs the YAML reader more than its length (R3-14, r
   });
 
   it('reads two pages whose front matter is nested hundreds of levels, one after the other', () => {
-    // The two pages of the review: the library calls itself for every level, and in Node the second page ended the
+    // Two such pages: the library calls itself for every level, and in Node the second page ended the
     // process inside it. A text of more than 64 levels is not handed to that part of the library.
     const page = (n: number): string => `---\n? ${'['.repeat(n)}a${']'.repeat(n)}\n---\n# T\n`;
     for (const n of [800, 1600, 850, 3900]) expect([n, metaWithin(500, page(n)).title]).toEqual([n, 'T']);
@@ -290,9 +290,9 @@ describe('front matter that costs the YAML reader more than its length (R3-14, r
 
   it.each([
     // A mistake in every line. The library made an error object for each of the 4,000 lines (60 to 80 ms); the
-    // reader ends at the hundred and first now (R3-16). Measured: 14 ms.
+    // reader ends at the hundred and first now. Measured: 14 ms.
     ['a mistake in every line', (n: number) => `? x\n${',\n'.repeat(n / 2)}`],
-    // A mistake every two characters of one line (third review of pull request 160): 130 to 140 ms then, 17 ms per
+    // A mistake every two characters of one line: 130 to 140 ms then, 17 ms per
     // KB. Measured: 18 ms.
     ['a mistake every two characters', (n: number) => `k: [${'-,'.repeat(n / 2)}\n`],
     // The worst text found now, which has no mistake but its end. Measured: 28 ms, 3.5 ms per KB, which is what the

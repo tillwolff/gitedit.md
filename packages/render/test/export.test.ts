@@ -137,7 +137,7 @@ describe('buildExportDocument (FR-MD-13)', () => {
     const out = await buildExportDocument({ title: 'G', pages, css: '', hooks: hooks() });
     expect(out.html).toContain('<template shadowrootmode="open"><style>');
     expect(out.html).toContain('<svg');
-    // A diagram's link is a link again in the saved file (the app parks it, F58 security review part 2).
+    // A diagram's link is a link again in the saved file (the app parks it).
     expect(out.html).toContain('<a href="https://example.com/docs">');
     expect(out.html).not.toContain('data-ge-href');
     const doc = parse(out.html);

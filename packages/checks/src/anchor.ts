@@ -1,4 +1,4 @@
-import { mapRange, normalizeEdits, type TextEdit } from '@gitedit/text';
+import { isHighSurrogate, isLowSurrogate, mapRange, normalizeEdits, type TextEdit } from '@gitedit/text';
 import type { Fix, RelatedLocation, TextQuote } from './types';
 
 /**
@@ -10,19 +10,16 @@ import type { Fix, RelatedLocation, TextQuote } from './types';
 /** Context kept on each side of a quote (UTF-16 units). */
 export const QUOTE_CONTEXT = 32;
 /** How far `reanchor` searches for a moved quote (UTF-16 units on each side). */
-export const REANCHOR_WINDOW = 2000;
-
-const isHigh = (c: number) => c >= 0xd800 && c <= 0xdbff;
-const isLow = (c: number) => c >= 0xdc00 && c <= 0xdfff;
+const REANCHOR_WINDOW = 2000;
 
 /** The quote of `[from, to)`: the exact text plus at most 32 units of context, never cutting a surrogate pair. */
 export function quoteAt(text: string, from: number, to: number): TextQuote {
   const f = Math.max(0, Math.min(from, text.length));
   const t = Math.max(f, Math.min(to, text.length));
   let pStart = Math.max(0, f - QUOTE_CONTEXT);
-  if (pStart > 0 && pStart < f && isLow(text.charCodeAt(pStart))) pStart++;
+  if (pStart > 0 && pStart < f && isLowSurrogate(text.charCodeAt(pStart))) pStart++;
   let sEnd = Math.min(text.length, t + QUOTE_CONTEXT);
-  if (sEnd < text.length && sEnd > t && isHigh(text.charCodeAt(sEnd - 1))) sEnd--;
+  if (sEnd < text.length && sEnd > t && isHighSurrogate(text.charCodeAt(sEnd - 1))) sEnd--;
   return { prefix: text.slice(pStart, f), exact: text.slice(f, t), suffix: text.slice(t, sEnd) };
 }
 

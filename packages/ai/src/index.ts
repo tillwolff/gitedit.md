@@ -20,7 +20,7 @@ export { DRAWIO_XML_ESSENTIALS } from './tools/drawioEssentials';
 export * from './tools/host';
 export { runTool, versionOf, quotedEdits, numberedLines, MAX_RESULT_CHARS, type ToolRunContext, type ToolRunResult, type ToolActivity } from './tools/run';
 export { applyFrontMatter, yamlValue } from './tools/frontMatter';
-export { anthropicRequestParams, fromAnthropicMessage, anthropicStopReason, ANTHROPIC_API_VERSION } from './providers/anthropic';
+export { anthropicRequestParams, fromAnthropicMessage } from './providers/anthropic';
 export { openAiRequestBody, createOpenAiStreamDecoder } from './providers/openai';
 export { openAiResponsesBody, createOpenAiResponsesDecoder } from './providers/openai-responses';
 export { createSseReader } from './providers/sse';

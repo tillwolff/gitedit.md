@@ -49,7 +49,7 @@ beforeEach(() => {
 });
 afterEach(() => cleanup());
 
-describe('Branch picker: the board states (BranchPicker.md §4)', () => {
+describe('Branch picker: the board states', () => {
   it('default: Recent, Local, Remote with main highlighted, "Open main"', async () => {
     const { input } = renderPicker(createMockServices({ startWithRepository: true }));
     await screen.findByText('Local branches');

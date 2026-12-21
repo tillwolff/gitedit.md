@@ -1,8 +1,7 @@
 /*
  * Rendered Markdown content (Read mode, Source preview, rendered diffs). Owned by @gitedit/render.
  * GitHub's structure (github-markdown-css), restyled with the @gitedit/ui tokens: monochrome, colour only for
- * warnings, errors, diffs and code syntax (`--ge-syntax-*` in Shiki's output, D-39). Values from design-specs/Main.md §2.4 (page), Source.md §2.5 (`.ge-markdown--preview`)
- * and PipelineDiagram.md (Mermaid figure). Every colour is a `light-dark()` token, so light and dark follow the OS or
+ * warnings, errors, diffs and code syntax (`--ge-syntax-*` in Shiki's output, D-39). Every colour is a `light-dark()` token, so light and dark follow the OS or
  * a `data-theme` subtree.
  *
  * Markup contract (from the pipeline): `.ge-block` wrappers (DOM commit), `h1-h6#user-content-*` with `.ge-anchor`,
@@ -108,7 +107,7 @@
 .ge-markdown p {
   margin: 10px 0 0;
 }
-/* Lead paragraph under the H1 (Main.md §2.4 item 3). */
+/* Lead paragraph under the H1. */
 .ge-markdown h1 + p,
 .ge-markdown .ge-block:has(> h1:only-child) + .ge-block > p:first-child {
   margin-top: 16px;
@@ -256,7 +255,7 @@
   color: var(--ge-ink);
 }
 
-/* Inline code (Main.md §3 InlineCode). */
+/* Inline code. */
 .ge-markdown code {
   font-family: var(--ge-font-mono);
   font-size: 0.86em;
@@ -399,7 +398,7 @@
   text-align: right;
 }
 
-/* ---------------------------------------------------------------- code blocks (Main.md §2.4 item 10) */
+/* ---------------------------------------------------------------- code blocks */
 .ge-markdown .ge-code {
   margin: 16px 0 0;
   border: 1px solid var(--ge-border-subtle);
@@ -541,7 +540,7 @@
   font-size: 1.08em;
 }
 /*
- * MathJax (F26: formulas KaTeX rejects): an SVG in the text colour, its MathML read by screen readers only. Sized like
+ * MathJax (formulas KaTeX rejects): an SVG in the text colour, its MathML read by screen readers only. Sized like
  * KaTeX: 1.21em as in katex.css (the editor), 1.08em in rendered pages (`.ge-markdown .katex` above).
  */
 .ge-mathjax {
@@ -591,7 +590,7 @@
   color: var(--ge-danger);
 }
 
-/* ---------------------------------------------------------------- Mermaid figure (Main.md §2.4 item 7) */
+/* ---------------------------------------------------------------- Mermaid figure */
 .ge-markdown .ge-mermaid {
   position: relative;
   margin: 18px 0 0;
@@ -785,7 +784,7 @@
   transition-delay: 400ms;
 }
 
-/* ---------------------------------------------------------------- Source split preview (Source.md §2.5) */
+/* ---------------------------------------------------------------- Source split preview */
 .ge-markdown--preview {
   font-size: 15px;
   line-height: 1.65;

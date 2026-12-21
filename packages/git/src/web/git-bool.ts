@@ -6,7 +6,7 @@
  * git either.
  *
  * `core.ignorecase = 2` and `core.autocrlf = 1` are true for git, and were false for a reader that knew only the
- * words (P11 of the review of the round 3 fixes).
+ * words.
  */
 export function gitTrue(value: string | null | undefined): boolean {
   if (value === null || value === undefined) return false;

@@ -86,7 +86,7 @@
   margin: 0 4px;
   background: var(--ge-border-subtle);
 }
-/* Find in a PDF (F37): the field, "3 of 12", previous and next. */
+/* Find in a PDF: the field, "3 of 12", previous and next. */
 .ge-fp-find {
   display: flex;
   align-items: center;
@@ -118,6 +118,7 @@
   border-radius: var(--ge-radius-12);
   background: repeating-conic-gradient(var(--ge-surface-panel) 0 25%, var(--ge-paper) 0 50%) 0 0 / 16px 16px;
   overflow: auto;
+  scrollbar-gutter: stable;
 }
 .ge-fp-image--pane {
   border: 0;
@@ -247,7 +248,7 @@
   display: block;
 }
 /*
- * pdf.js's text layer (F37), after its viewer's `.textLayer` rules (pdf_viewer.css): the page's text as transparent
+ * pdf.js's text layer, after its viewer's `.textLayer` rules (pdf_viewer.css): the page's text as transparent
  * runs over the canvas, positioned and scaled by pdf.js through `--total-scale-factor`, `--font-height`, `--scale-x`
  * and `--rotate`. Selected text and matches tint the paper (it stays white in dark mode, so the light tokens apply).
  */
@@ -399,6 +400,7 @@
 .ge-fp-grid {
   position: relative;
   overflow: auto;
+  scrollbar-gutter: stable;
   border: 1px solid var(--ge-border);
   border-radius: var(--ge-radius-10);
   background: var(--ge-paper);
@@ -661,6 +663,7 @@
   flex-grow: 1;
   min-height: 0;
   overflow: auto;
+  scrollbar-gutter: stable;
 }
 .ge-fp-pane__body > .ge-fp-doc-wrap,
 .ge-fp-pane__body > .ge-fp-code-wrap,

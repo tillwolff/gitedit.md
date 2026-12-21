@@ -8,9 +8,9 @@ import { parseWordDiff, type SourceDiffRow } from '@gitedit/diff';
 import type { GraphBranchView, GraphRefView } from '../../types';
 import { sha } from './pages';
 
-export type MockDiffLine = string | readonly ['@', number, number, string];
+type MockDiffLine = string | readonly ['@', number, number, string];
 
-export interface MockGraphFile {
+interface MockGraphFile {
   readonly title: string;
   /** Repository path (`docs/…`). */
   readonly path: string;

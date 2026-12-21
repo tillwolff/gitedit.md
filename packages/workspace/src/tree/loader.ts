@@ -11,7 +11,7 @@ import { listRepository, type ListedFile, type RepoListing } from './listing';
 import { decodeHead, extractPageMeta, META_HEAD_BYTES, metaProfileKey, type MetaProfile } from './meta';
 
 /**
- * Cold and warm tree builds (NFR-02, IMPLEMENTATION 3.8 "Cold build on desktop reads from the git object database"):
+ * Cold and warm tree builds (NFR-02); a cold build on desktop reads from the git object database:
  * `ls-files -s` + `status` (one listing), page metadata from the OID-keyed cache, missing clean pages from one
  * `readBlobs` batch (`cat-file --batch`), and only dirty/untracked pages (plus `.order` files) from disk.
  */
@@ -31,7 +31,7 @@ export function metaCacheKey(repoId: string): string {
 }
 
 /**
- * Page metadata keyed by git blob OID (content addressing, IMPLEMENTATION 2.5): valid forever for the same scanner
+ * Page metadata keyed by git blob OID (content addressing): valid forever for the same scanner
  * version and profile (`titleSource`, `orderKey`). Persisted in app data, never in the repo.
  */
 export class PageMetaCache {
@@ -231,7 +231,7 @@ export function orderFilePaths(listing: RepoListing, config: ResolvedConfig): Re
 }
 
 /** Pages (Markdown files) among the tree input, as metadata requests. */
-export function pageRefsOf(listing: RepoListing, files: readonly TreeInputFile[]): PageRef[] {
+function pageRefsOf(listing: RepoListing, files: readonly TreeInputFile[]): PageRef[] {
   const out: PageRef[] = [];
   for (const f of files) {
     if (!isMarkdownPath(f.path)) continue;

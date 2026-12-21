@@ -1,11 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  abbreviateHome,
   buildTreeSnapshotFromSpec,
   createMemoryAppData,
   createRecentRepositories,
   createTreeStateStore,
-  filterRecentRepositories,
   loadUserOverrides,
   recentDocsRootLabel,
   repositoryDisplayName,
@@ -58,7 +56,7 @@ describe('tree UI state per repository (FR-TREE-13)', () => {
   });
 });
 
-describe('user overrides (FR-REPO-06, REQUIREMENTS §12)', () => {
+describe('user overrides (FR-REPO-06)', () => {
   it('stores docs root, space and tree labels outside the repo', async () => {
     const appData = createMemoryAppData();
     expect(await loadUserOverrides(appData, 'r1')).toEqual({});
@@ -70,7 +68,7 @@ describe('user overrides (FR-REPO-06, REQUIREMENTS §12)', () => {
   });
 });
 
-describe('recent repositories (FR-REPO-04, design-specs/Welcome.md §8)', () => {
+describe('recent repositories (FR-REPO-04)', () => {
   it('keeps them newest first with docs root and last branch, capped', async () => {
     const appData = createMemoryAppData();
     let t = Date.UTC(2026, 8, 14);
@@ -92,8 +90,6 @@ describe('recent repositories (FR-REPO-04, design-specs/Welcome.md §8)', () => 
     await recent.remove('platform');
     const reloaded = createRecentRepositories(appData);
     expect((await reloaded.load()).map((r) => r.id)).toEqual(['handbook', 'design-system']);
-    expect(filterRecentRepositories(reloaded.get(), 'DESIGN').map((r) => r.id)).toEqual(['design-system']);
-    expect(filterRecentRepositories(reloaded.get(), 'src/hand').map((r) => r.id)).toEqual(['handbook']);
   });
 
   it('keeps what another window added: every change goes to the stored list, and reload follows it', async () => {
@@ -120,13 +116,10 @@ describe('recent repositories (FR-REPO-04, design-specs/Welcome.md §8)', () => 
     expect((await w2.reload()).map((r) => r.id)).toEqual(['g4', 'g5', 'g2']);
   });
 
-  it('derives display names and home-abbreviated paths', () => {
+  it('derives display names', () => {
     expect(repositoryDisplayName('https://github.com/acme/platform.git', '/x')).toBe('acme/platform');
     expect(repositoryDisplayName('git@github.com:acme/platform.git', '/x')).toBe('acme/platform');
     expect(repositoryDisplayName('ssh://git@host:22/acme/handbook', '/x')).toBe('acme/handbook');
     expect(repositoryDisplayName(null, 'C:\\Users\\maria\\src\\mobile\\')).toBe('mobile');
-    expect(abbreviateHome('/Users/maria/src/platform', '/Users/maria')).toBe('~/src/platform');
-    expect(abbreviateHome('C:\\Users\\Maria\\notes\\handbook', 'c:\\users\\maria')).toBe('~/notes/handbook');
-    expect(abbreviateHome('/opt/repo', '/Users/maria')).toBe('/opt/repo');
   });
 });

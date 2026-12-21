@@ -37,7 +37,7 @@ const card = (name: RegExp) => screen.getByRole('button', { name });
 
 afterEach(() => cleanup());
 
-describe('Merge branches dialog (MergeStart.md; FR-GIT-07, FR-GIT-06, FR-GIT-04, FR-GIT-14)', () => {
+describe('Merge branches dialog (FR-GIT-07, FR-GIT-06, FR-GIT-04, FR-GIT-14)', () => {
   it('direction in: From main (protected, 9c41e07), Into the current branch, the preview and the info note', async () => {
     mount();
     const d = await dialog();

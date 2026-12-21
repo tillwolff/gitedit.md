@@ -5,9 +5,9 @@ import { plural } from '../../services/format';
 import { docsRelative } from '../../tree/model';
 
 /**
- * The WorkspaceEdit preview body (IMPLEMENTATION 4 "a preview lists the files and links that will change"): a summary
- * line, one row per file (letter as the git status the change will produce: A create, M edit, D delete, R move), the
- * number of links rewritten per file, and the plan's warnings in the warning colour.
+ * The WorkspaceEdit preview body: a summary line, one row per file (letter as the git status the change will produce: A
+ * create, M edit, D delete, R move), the number of links rewritten per file, and the plan's warnings in the warning
+ * colour.
  */
 export function PlanSummary({ plan }: { readonly plan: EditPlanView }) {
   const s = plan.summary;

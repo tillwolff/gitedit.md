@@ -43,7 +43,7 @@ beforeEach(() => {
 });
 afterEach(() => cleanup());
 
-describe('History (History.md; FR-GIT-08)', () => {
+describe('History (FR-GIT-08)', () => {
   it('lists the commits touching the page, following renames, with the pending entry first', async () => {
     const services = createMockServices({ startWithRepository: true });
     renderHistory(services, await fullSha(services, SHA_7D3));

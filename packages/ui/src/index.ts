@@ -7,7 +7,7 @@
  * - Product rules: black and white; colour only for diffs, git status, warnings and errors; no navigation rail; icon
  *   and ghost buttons carry "Press to …" hints (typed as {@link PressHint}, shown in the house {@link Tooltip}).
  *
- * Visual source of truth: the GitEdit MVP boards and design-specs/*.md. `#/gallery` in the app shows every
+ * Visual source of truth: the GitEdit MVP boards. `#/gallery` in the app shows every
  * component in every state, light and dark.
  */
 export * from './icons';

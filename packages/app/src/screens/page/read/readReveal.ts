@@ -2,6 +2,7 @@ import type { PhrasingContent, RootContent } from 'mdast';
 import { parse } from '@gitedit/markdown';
 import type { CommitHandle } from '@gitedit/render/dom';
 import type { ProblemSeverity } from '../../../services/types';
+import { highlightRegistry } from './findText';
 
 /**
  * "Go to problem" in Read mode (FR-CHECK-06, FR-CHECK-07): scrolls the rendered page to a problem's range and
@@ -28,7 +29,7 @@ export interface ReadReveal {
   readonly message?: string;
 }
 
-export interface RevealResult {
+interface RevealResult {
   /** `highlight`: the words are highlighted; `outline`: an element is outlined for a moment; `top`: scrolled to the top. */
   readonly kind: 'highlight' | 'outline' | 'top';
   /** Removes the highlight or outline now. */
@@ -48,21 +49,10 @@ export const OUTLINE_MS = 2400;
 interface HighlightLike {
   readonly size?: number;
 }
-interface Registry {
-  get(name: string): unknown;
-  set(name: string, highlight: HighlightLike): unknown;
-  delete(name: string): boolean;
-}
-
-function registry(): Registry | null {
-  const css = (globalThis as { CSS?: { highlights?: Registry } }).CSS;
-  const ctor = (globalThis as { Highlight?: unknown }).Highlight;
-  return css?.highlights && typeof ctor === 'function' ? css.highlights : null;
-}
 
 /** Whether the CSS Custom Highlight API is there (Chromium/Electron yes; happy-dom no). */
 export function supportsHighlights(): boolean {
-  return registry() !== null;
+  return highlightRegistry() !== null;
 }
 
 /** The text a Markdown snippet shows (its syntax removed), and the images and link destinations it holds. */
@@ -96,7 +86,7 @@ function collapse(s: string): string {
 
 /**
  * Text nodes that are not page text (code block headers, buttons, Mermaid captions, KaTeX's MathML copy, icons). A
- * MathJax formula (F26) is a picture: its MathML without the TeX annotation stands in for the text KaTeX would show.
+ * MathJax formula is a picture: its MathML without the TeX annotation stands in for the text KaTeX would show.
  */
 const NOT_TEXT = 'button, svg, [aria-hidden="true"], .ge-code__header, .ge-mermaid__caption, .katex-mathml, .ge-mathjax__mathml annotation, script, style';
 
@@ -257,7 +247,7 @@ export function revealInRendered(handle: CommitHandle, container: HTMLElement, s
   if (!el) return top();
   const block = el.closest('.ge-block') ?? el;
   const range = findTextRange(el, target) ?? (block !== el ? findTextRange(block, target) : null);
-  const reg = registry();
+  const reg = highlightRegistry();
   if (range && reg) {
     const name = PROBLEM_HIGHLIGHTS[target.severity];
     for (const other of Object.values(PROBLEM_HIGHLIGHTS)) reg.delete(other);

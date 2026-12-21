@@ -5,7 +5,7 @@ import type { PageHistoryEntry } from '../../services/types';
 import { formatLocation, type Route } from '../../router';
 
 /**
- * The History panel (History.md §2.2 "History aside"; FR-GIT-08): 320 wide, `History` + `Commits that changed this
+ * The History panel (FR-GIT-08): 320 wide, `History` + `Commits that changed this
  * page, following renames.`, then the CommitTimeline: a 1 px rail through 10 px dots, one row per entry, newest
  * first. Rows: message (13, 600 when selected), `Author · Sep 12`, optional `→ renamed from docs/deploy.md`, short
  * sha. The pending "Uncommitted changes" entry has a dashed dot and opens Changes. Selected: `#EFEFEF`, filled dot,
@@ -119,8 +119,8 @@ export function HistoryTimeline({
   );
 }
 
-/** `Maria Keller · Sep 12` (History.md §6). */
-export function metaLine(e: Pick<PageHistoryEntry, 'authorName' | 'date'>, now: Date): string {
+/** `Maria Keller · Sep 12`. */
+function metaLine(e: Pick<PageHistoryEntry, 'authorName' | 'date'>, now: Date): string {
   const date = e.date ? shortDate(e.date, now) : '';
   return [e.authorName, date].filter(Boolean).join(' · ');
 }

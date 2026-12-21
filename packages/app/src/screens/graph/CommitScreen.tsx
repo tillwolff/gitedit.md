@@ -1,3 +1,4 @@
+import { shortOid } from '@gitedit/text';
 import { Button, DiffStat, FileRow, IconButton } from '@gitedit/ui';
 import { useObservable, useQuery, useServices } from '../../services/context';
 import { shortDate } from '../../services/format';
@@ -47,7 +48,7 @@ export function CommitScreen({ sha, path }: { readonly sha: string; readonly pat
           detail: file?.status === 'A' ? `${parentSha ?? 'empty repository'} · file did not exist` : (parentSha ?? 'empty repository'),
           ...(s?.base.date ? { date: s.base.date } : {}),
         },
-        right: { label: 'After', detail: s?.compare.shortSha ?? sha.slice(0, 7), ...(s?.compare.date ? { date: s.compare.date } : {}) },
+        right: { label: 'After', detail: s?.compare.shortSha ?? shortOid(sha), ...(s?.compare.date ? { date: s.compare.date } : {}) },
       }
     : null;
   const open = (p: string) => navigate({ screen: 'commit', sha, path: p }, { replace: true });
@@ -59,11 +60,11 @@ export function CommitScreen({ sha, path }: { readonly sha: string; readonly pat
   const model = view ? graphModel(view, view.commits, null) : null;
   const commit = view?.commits.find((c) => c.sha === sha) ?? null;
   const lane = model ? laneOfSha(model, sha) : 0;
-  const shortSha = s?.compare.shortSha ?? sha.slice(0, 7);
+  const shortSha = s?.compare.shortSha ?? shortOid(sha);
   const subject = commit?.subject ?? s?.compare.subject ?? '';
   const author = commit?.authorName ?? s?.compare.authorName ?? '';
   const date = commit?.date ?? s?.compare.date ?? null;
-  const parents = commit ? commit.parents.map((p) => p.slice(0, 7)) : s?.base.shortSha ? [s.base.shortSha] : [];
+  const parents = commit ? commit.parents.map((p) => shortOid(p)) : s?.base.shortSha ? [s.base.shortSha] : [];
   const added = files.reduce((n, f) => n + (f.additions ?? 0), 0);
   const removed = files.reduce((n, f) => n + (f.deletions ?? 0), 0);
   const now = services.app.info.now();

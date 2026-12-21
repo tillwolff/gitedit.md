@@ -7,7 +7,7 @@
  * Query syntax (`parseFullTextQuery`):
  * - Words are ANDed. Every unquoted word also matches as a prefix (`depl` finds `deployment`), ranked below exact
  *   matches.
- * - Every unquoted word also finds its other word forms (F36): `deployed` finds `deploys` and `deploying`, `Häuser`
+ * - Every unquoted word also finds its other word forms: `deployed` finds `deploys` and `deploying`, `Häuser`
  *   finds `Haus`. Keys are grouped by their Snowball stems (`./stem.ts`), English and German; a page uses the
  *   stemmers of its language (front matter `lang`), else of the query's `languages` (the user's languages).
  * - A word that occurs nowhere, not even as the start of a word or as another form, matches words one typo away
@@ -154,7 +154,7 @@ export interface ParsedFullTextQuery {
   readonly terms: readonly QueryTerm[];
 }
 
-export const FULL_TEXT_DEFAULTS = { limit: 50, snippetLength: 160, maxQueryLength: 256, maxExpansions: 64, maxTypoExpansions: 32, languages: ['en'] } as const;
+const FULL_TEXT_DEFAULTS = { limit: 50, snippetLength: 160, maxQueryLength: 256, maxExpansions: 64, maxTypoExpansions: 32, languages: ['en'] } as const;
 
 // --- query parsing -------------------------------------------------------------------------------------------------
 

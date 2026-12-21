@@ -11,7 +11,7 @@ import {
   type WorkspaceChange,
 } from '../src/index';
 
-describe('watch pipeline (FR-REPO-09, IMPLEMENTATION 3.8)', () => {
+describe('watch pipeline (FR-REPO-09)', () => {
   let watcher: ReturnType<typeof createMemoryWatcher>;
   let echoes: EchoRegistry;
   let hashes: Map<string, string | null>;

@@ -1,5 +1,5 @@
 /**
- * Stemmers for the full-text index (F36, FR-SRCH-01): the Snowball English ("Porter2") and German algorithms
+ * Stemmers for the full-text index (FR-SRCH-01): the Snowball English ("Porter2") and German algorithms
  * (https://snowballstem.org/algorithms/, `algorithms/english.sbl` and `german.sbl` of Snowball 3), written out by hand
  * so the search package keeps no dependencies. Snowball is Copyright (c) 2001 Dr Martin Porter, (c) 2004, 2005 Richard
  * Boulton, (c) 2013 Yoshiki Shibukawa, (c) 2006-2025 Olly Betts, under the BSD-3-Clause licence (the full text is in

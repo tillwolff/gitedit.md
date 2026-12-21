@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import {
   addRuleOverride,
   addToWordList,
-  blocksCommit,
   CHECKS_CONFIG_STARTER,
   compareWords,
   DEFAULT_CHECKS_CONFIG,
@@ -20,7 +19,7 @@ import {
   wordListSize,
 } from '../src/index';
 
-/** `.gitedit/checks.json`, page overrides and `.gitedit/dictionary.txt` (CONTRACTS 3.4; FR-CHECK-15, FR-CHECK-19). */
+/** `.gitedit/checks.json`, page overrides and `.gitedit/dictionary.txt` (FR-CHECK-15, FR-CHECK-19). */
 
 const CONTRACT_EXAMPLE = `{
   "version": 1,
@@ -327,7 +326,7 @@ describe('addRuleOverride (Ignore rule on this page)', () => {
   });
 });
 
-describe('commit.block (the summary before a commit; F32, D-55)', () => {
+describe('commit.block (the summary before a commit; D-55)', () => {
   it('reads rule ids, prefixes and categories, a single text too, and reports what it cannot use', () => {
     expect(parseChecksConfig('{ "commit": { "block": ["safety", "link/broken-internal", "spelling", "safety"] } }').config.commit).toEqual({
       block: ['safety', 'link/broken-internal', 'spelling'],
@@ -358,11 +357,6 @@ describe('commit.block (the summary before a commit; F32, D-55)', () => {
     expect(ruleMatchesKey('terms/glossary', 'spelling')).toBe(true);
     expect(ruleMatchesKey('terms/glossary', 'terms')).toBe(true);
     expect(ruleMatchesKey('link/orphan-page', 'leftovers')).toBe(false);
-    const config = parseChecksConfig('{ "commit": { "block": ["safety"] } }').config;
-    expect(blocksCommit(config, 'safety/secret')).toBe(true);
-    expect(blocksCommit(config, 'safety/conflict-marker')).toBe(true);
-    expect(blocksCommit(config, 'link/broken-internal')).toBe(false);
-    expect(blocksCommit(DEFAULT_CHECKS_CONFIG, 'safety/secret')).toBe(false);
   });
 
   it('setCommitBlock writes the list in place and keeps the rest of the file', () => {

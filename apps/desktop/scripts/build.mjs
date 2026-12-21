@@ -105,7 +105,7 @@ await copyFile(resolve(root, 'build/ATTRIBUTION.txt'), resolve(root, 'dist/licen
 const viteDir = dirname(createRequire(resolve(root, 'package.json')).resolve('vite/package.json'));
 const rolldownDir = dirname(createRequire(resolve(viteDir, 'package.json')).resolve('rolldown/package.json'));
 const viteLicence = await readFile(resolve(viteDir, 'LICENSE.md'), 'utf8');
-// MathJax's font (F26) ships without a licence file; it is Apache-2.0 like MathJax, whose LICENSE has the text.
+// MathJax's font ships without a licence file; it is Apache-2.0 like MathJax, whose LICENSE has the text.
 const mathjaxDir = dirname(createRequire(resolve(root, '../../packages/render/package.json')).resolve('@mathjax/src/package.json'));
 const mathjaxLicence = await readFile(resolve(mathjaxDir, 'LICENSE'), 'utf8');
 const notices = await thirdPartyNotices([...moduleIdsOf(results), ...(await sourceMapSources(resolve(root, 'dist'), ['drawio'], resolve(root, '../..')))], {

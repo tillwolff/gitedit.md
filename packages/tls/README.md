@@ -39,4 +39,4 @@ ends up in the panic messages. The Tests workflow rebuilds it and compares (job 
 ## Requirements
 
 FR-REPO-03 (sign-in and clone on the web), NFR-07 (tokens never leave the browser unencrypted), NFR-08 (no server
-reads documents). D-60, spike S-8 (IMPLEMENTATION 7.1).
+reads documents). D-60, spike S-8.

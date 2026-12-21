@@ -1,4 +1,4 @@
-/* Merge · resolve conflicts (design-specs/Merge.md §2, §3). Board values; colours only through tokens. */
+/* Merge · resolve conflicts. Board values; colours only through tokens. */
 
 .ge-mg-screen {
   flex-grow: 1;
@@ -23,7 +23,7 @@
   background: var(--ge-border-subtle);
 }
 
-/* ------------------------------------------------------------------ left panel (§2.1) */
+/* ------------------------------------------------------------------ left panel */
 
 .ge-mg-side {
   height: 100%;
@@ -92,6 +92,7 @@
   flex-grow: 1;
   min-height: 0;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   padding: 14px 8px 8px;
 }
 .ge-mg-side__group {
@@ -218,6 +219,7 @@
   margin: 0;
   max-height: 120px;
   overflow: auto;
+  scrollbar-gutter: stable;
   padding: 8px 10px;
   border-radius: var(--ge-radius-6);
   background: var(--ge-paper);
@@ -232,7 +234,7 @@
   gap: 6px;
 }
 
-/* ------------------------------------------------------------------ main (§2.2) */
+/* ------------------------------------------------------------------ main */
 
 .ge-mg-main {
   flex-grow: 1;
@@ -336,6 +338,7 @@
   flex-grow: 1;
   min-height: 0;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   padding-bottom: 16px;
 }
 
@@ -507,7 +510,7 @@
   color: var(--ge-theirs);
 }
 
-/* Source rows (§2.2 table). */
+/* Source rows. */
 .ge-mg-src {
   padding-top: 8px;
   font-family: var(--ge-font-mono);
@@ -573,7 +576,7 @@
   color: var(--ge-text-strong);
 }
 
-/* Result (§2.2 "Result"). */
+/* Result. */
 .ge-mg-result {
   flex-grow: 1;
   min-height: 0;
@@ -609,6 +612,7 @@
   flex-grow: 1;
   min-height: 0;
   overflow-y: auto;
+  scrollbar-gutter: stable;
 }
 .ge-mg-region {
   margin-top: 8px;
@@ -743,6 +747,7 @@
   gap: 16px;
   padding: 24px 32px;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   transition: opacity var(--ge-duration-fast) var(--ge-ease);
 }
 .ge-mg-file__preview {
@@ -784,6 +789,7 @@
   gap: 10px;
   max-height: 60vh;
   overflow: auto;
+  scrollbar-gutter: stable;
 }
 .ge-mg-file__preview--view .ge-fp-grid {
   max-height: 44vh;

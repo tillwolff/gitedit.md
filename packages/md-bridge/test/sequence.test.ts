@@ -1,13 +1,12 @@
 import { assert, describe, expect, it } from 'vitest';
 import fc from 'fast-check';
 import { EditorState } from 'prosemirror-state';
-import type { Node as PMNode } from 'prosemirror-model';
 import { decode } from '@gitedit/text';
-import { assertProjectionInSync, createCanonicalDocument, semanticKey, type BlockRecord, type CanonicalDocument, type Projection } from '../src/index';
+import { createCanonicalDocument } from '../src/index';
 import { SAMPLE } from './fixtures/sample';
 import { SMALL, STRUCTURES } from './fixtures/structures';
 import { applyOp, opArb, type Op } from './ops';
-import { closedFence, movedListMarkers, project } from './helpers';
+import { bytesOf, checkLocality, checkSync } from './helpers';
 import { sameBytes } from './corpus';
 
 /**
@@ -45,75 +44,6 @@ const stepArb: fc.Arbitrary<Step> = fc.oneof(
 
 const CORPUS = [SAMPLE, STRUCTURES, ...SMALL.filter((s) => s.length > 0)];
 const RUNS = Number(process.env['MDB_SEQUENCE_RUNS'] ?? 600);
-
-function keys(doc: PMNode): string[] {
-  const out: string[] = [];
-  doc.forEach((c) => out.push(semanticKey(c)));
-  return out.filter((k) => k !== 'p()');
-}
-
-/** Byte variants of an LF text, including mixed line endings (every third line ending is CRLF). */
-function bytesOf(lf: string, variant: number): Uint8Array {
-  const enc = new TextEncoder();
-  switch (variant % 4) {
-    case 0:
-      return enc.encode(lf);
-    case 1:
-      return enc.encode(lf.replace(/\n/g, '\r\n'));
-    case 2: {
-      const b = enc.encode(lf);
-      const out = new Uint8Array(b.length + 3);
-      out.set([0xef, 0xbb, 0xbf]);
-      out.set(b, 3);
-      return out;
-    }
-    default: {
-      let k = 0;
-      return enc.encode(lf.replace(/\n/g, () => (k++ % 3 === 2 ? '\r\n' : '\n')));
-    }
-  }
-}
-
-function checkSync(canon: CanonicalDocument, label: string): Projection {
-  const proj = canon.projection;
-  try {
-    assertProjectionInSync(canon.text, proj);
-  } catch (e) {
-    throw new Error(`${label}: ${(e as Error).message} ${JSON.stringify((e as { details?: unknown }).details)}\n${JSON.stringify(canon.text)}`, { cause: e });
-  }
-  assert.deepEqual(keys(proj.doc), keys(project(canon.text).doc), label);
-  return proj;
-}
-
-function checkLocality(oldText: string, oldProj: Projection, newText: string, newProj: Projection, label: string): void {
-  const oldRecs = oldProj.blocks.records;
-  const newRecs = newProj.blocks.records;
-  const newByPm = new Map<unknown, BlockRecord>();
-  for (const r of newRecs) newByPm.set(r.pm, r);
-  let prev: [BlockRecord, BlockRecord] | null = null;
-  for (const r of oldRecs) {
-    const n = newByPm.get(r.pm);
-    if (!n) {
-      prev = null;
-      continue;
-    }
-    const oldBytes = oldText.slice(r.range.from, r.range.to);
-    const newBytes = newText.slice(n.range.from, n.range.to);
-    // The one change an untouched block may get: an unclosed fence at the end of the file is closed when a block
-    // is added after it.
-    if (!closedFence(oldBytes, newBytes) && !movedListMarkers(oldBytes, newBytes)) assert.equal(newBytes, oldBytes, `untouched block (${label})`);
-    if (prev) {
-      const po: BlockRecord = prev[0];
-      const pn: BlockRecord = prev[1];
-      // Phantom (empty) paragraphs have no bytes: the gap next to one means nothing.
-      const phantom = po.range.from === po.range.to || r.range.from === r.range.to;
-      if (!phantom && oldRecs[oldRecs.indexOf(po) + 1] === r && newRecs[newRecs.indexOf(pn) + 1] === n) {
-        assert.equal(newText.slice(pn.range.to, n.range.from), oldText.slice(po.range.to, r.range.from), `gap (${label})`);
-      }
-    }
-    prev = [r, n];
-  }
-}
 
 /**
  * One session on corpus text `di` in byte variant `variant`. `empties`: top-level places (modulo the block count) that

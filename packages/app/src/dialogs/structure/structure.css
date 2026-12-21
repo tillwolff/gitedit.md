@@ -30,6 +30,7 @@
   list-style: none;
   max-height: 260px;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   border: 1px solid var(--ge-border-subtle);
   border-radius: 10px;
 }
@@ -105,6 +106,7 @@
 .ge-structure__folders {
   max-height: 300px;
   overflow-y: auto;
+  scrollbar-gutter: stable;
 }
 .ge-structure__footer-note {
   font-size: 12.5px;

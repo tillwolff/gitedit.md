@@ -9,7 +9,7 @@ import type { HostConnection, MainClient } from '@gitedit/platform-electron/rend
  * and runs the GitHub Copilot and Codex runtimes) and come back as `ai-stream` events; each key is stored by main (OS
  * keychain) and never read back; sign-ins run in the host and report progress as `ai-account` events; MCP requests of
  * the user's AI tools arrive from the host's hub as `mcp-request` events and are answered with `mcpRespond`. A host
- * restarted after a crash (B3) gets the window's last published state again, so AI tools find the window.
+ * restarted after a crash gets the window's last published state again, so AI tools find the window.
  */
 export function createDesktopAiBackend(host: HostConnection, main: MainClient): AiBackend {
   let seq = 0;

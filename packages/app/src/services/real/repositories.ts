@@ -21,7 +21,7 @@ import type { OpenRepositoryState, RealContext } from './context';
 import { gitHostOf } from './gitHost';
 
 /**
- * Repositories (FR-REPO-01..07; Welcome, Setup, clone, init). Opening runs IMPLEMENTATION 4 "Open a repository":
+ * Repositories (FR-REPO-01..07; Welcome, Setup, clone, init). Opening a repository:
  * the host inspects the folder and opens the repository (git-dir watcher), the workspace worker opens the
  * workspace over its own host port (config, tree, watch pipeline, link index), the tree reaches the UI as a snapshot
  * plus patches. Setup is shown when neither `.gitedit/config.yml` nor a local override names a docs root.
@@ -39,7 +39,7 @@ export interface RepositoryModule {
   /** Re-reads config with new overrides (tree labels, spaces). */
   reload(patch: { readonly [K in keyof UserRepoOverrides]?: UserRepoOverrides[K] | null }): Promise<void>;
   /**
-   * B3 (NFR-05): opens the repositories this window has open again on a restarted host, over its new connection before
+   * NFR-05: opens the repositories this window has open again on a restarted host, over its new connection before
    * anything else uses it (their ids stay: they are derived from the folder). Failures go to `onError`; that
    * repository's calls then fail with `NO_REPOSITORY`.
    */
@@ -51,7 +51,7 @@ export function createRepositoryModule(ctx: RealContext): RepositoryModule {
   const ws = ctx.workspaceWorker;
   const recentStore = createRecentRepositories(ctx.appData, { now: ctx.now });
   void recentStore.load().catch(ctx.onError);
-  /** Takes a repository off the list, with its search index (F36: the largest thing kept per repository). */
+  /** Takes a repository off the list, with its search index (the largest thing kept per repository). */
   const forget = async (id: string) => {
     await recentStore.remove(id);
     await ctx.appData.delete(fullTextSnapshotKey(id)).catch(ctx.onError);

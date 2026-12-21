@@ -2,8 +2,7 @@ import { useSyncExternalStore } from 'react';
 
 /**
  * A tiny hash router (works on `app://`, the Vite dev server and in tests). One route per designed screen; overlays
- * (quick open, search, branch menu, branch picker, page menu, commit picker, merge start, tree context menu, diagram editor, diagram viewer) are part of the
- * URL as `overlay=…`, so every designed state has an address (gallery, e2e, deep links later FR-DIFF-13).
+ * are part of the URL as `overlay=…`, so every designed state has an address (gallery, e2e, FR-DIFF-13).
  *
  * Format: `#/<screen>?key=value&…`, e.g. `#/page?path=docs%2Fguides%2Fdeploy.md&mode=edit&overlay=page-menu`.
  */
@@ -62,7 +61,7 @@ export type Route =
   /** One commit's changes from the git graph (FR-GIT-17): `path` is the file on screen (default: the first). */
   | { readonly screen: 'commit'; readonly sha: string; readonly path?: string }
   /**
-   * Settings (Settings board, REQUIREMENTS §12 user layer): `section` is the section on screen (default Appearance),
+   * Settings (Settings board): `section` is the section on screen (default Appearance),
    * `dialog` a dialog open over its section ("Add language…", "Edit words…" of Spelling; "AI activity" of AI), `tab`
    * the AI section's tab (Chat in GitEdit or Your AI tools, FR-AI-29, FR-AI-36).
    */
@@ -81,15 +80,15 @@ export type SettingsDialog = (typeof SETTINGS_DIALOGS)[number];
  * Dialogs of the web app's start page that have an address: Open repository (WebOpenRepo board), How this works
  * (WebHowItWorks board), Sign in to your git host (WebSignIn board, with the host in `host`).
  */
-export const WELCOME_DIALOGS = ['open-repository', 'how-it-works', 'sign-in', 'remove-repository'] as const;
+const WELCOME_DIALOGS = ['open-repository', 'how-it-works', 'sign-in', 'remove-repository'] as const;
 export type WelcomeDialog = (typeof WELCOME_DIALOGS)[number];
 
 /** The git hosts of the web app's Sign in dialog, in its order (WebSignIn board); `other` is a self-hosted server. */
-export const SIGN_IN_HOSTS = ['github', 'gitlab', 'bitbucket', 'azure', 'codeberg', 'other'] as const;
+const SIGN_IN_HOSTS = ['github', 'gitlab', 'bitbucket', 'azure', 'codeberg', 'other'] as const;
 export type SignInHost = (typeof SIGN_IN_HOSTS)[number];
 
 /** The tabs of Settings > AI. */
-export const SETTINGS_AI_TABS = ['chat', 'mcp'] as const;
+const SETTINGS_AI_TABS = ['chat', 'mcp'] as const;
 export type SettingsAiTab = (typeof SETTINGS_AI_TABS)[number];
 
 /** The section a Settings dialog belongs to (it shows over that section). */
@@ -245,7 +244,8 @@ const listeners = new Set<() => void>();
 let cachedHash: string | null = null;
 let cachedLocation: Location = parseLocation('');
 
-function currentHash(): string {
+/** The window's URL hash (`''` without a window). */
+export function currentHash(): string {
   return typeof location === 'undefined' ? '' : location.hash;
 }
 

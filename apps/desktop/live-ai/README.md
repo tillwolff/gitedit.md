@@ -1,6 +1,6 @@
 # Live AI checks
 
-The AI prompt evaluation set (T13, NFR-13): what the chat does with real models. It runs the app's AI service
+The AI prompt evaluation set (NFR-13): what the chat does with real models. It runs the app's AI service
 (`@gitedit/app`) over the mock repository, with the desktop host's real provider code (`src/host/ai-provider.ts`) in
 place of the scripted model, so the system prompt, the tool definitions, `runTool`, the scope policy, the agent loop,
 compaction and the provider formats are the ones the app ships. Not part of `pnpm test`: it needs a key, costs money

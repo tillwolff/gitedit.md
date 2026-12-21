@@ -19,7 +19,7 @@ export interface GraphModel {
 }
 
 /** Number of the pending row's changes (the Changes summary; edits are on disk as they are made, D-36). */
-export function pendingCount(changes: ChangesView | null): number {
+function pendingCount(changes: ChangesView | null): number {
   return changes ? changes.summary.changeCount : 0;
 }
 
@@ -37,7 +37,7 @@ export function graphModel(view: GitGraphView, commits: readonly GraphCommitView
 }
 
 /** Tip of the default branch: the local branch, else a remote-tracking one of that name. */
-export function mainlineTip(view: Pick<GitGraphView, 'branches' | 'defaultBranch'>): string | null {
+function mainlineTip(view: Pick<GitGraphView, 'branches' | 'defaultBranch'>): string | null {
   const local = view.branches.find((b) => b.kind === 'local' && b.name === view.defaultBranch);
   const remote = view.branches.find((b) => b.kind === 'remote' && b.name === view.defaultBranch);
   return (local ?? remote)?.tipSha ?? null;
@@ -58,7 +58,7 @@ export function initials(name: string): string {
     .slice(0, 2);
 }
 
-export interface BranchGroup {
+interface BranchGroup {
   readonly id: string;
   readonly title: string;
   readonly kind: GraphBranchView['kind'];

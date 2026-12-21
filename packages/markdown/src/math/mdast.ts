@@ -96,7 +96,7 @@ function exitMathText(this: CompileContext, token: Token): undefined {
 }
 
 /** Paragraphs that consist of exactly one `$$…$$` become display `math` nodes (GitHub's paragraph rule). */
-export function transformDisplayMath(tree: Root): undefined {
+function transformDisplayMath(tree: Root): undefined {
   visitParents(tree);
   return undefined;
 }

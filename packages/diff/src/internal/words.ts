@@ -3,7 +3,7 @@
  * Chinese sentence splits into words, not one blob); whitespace runs are one token and compare equal to any other
  * whitespace (rendering collapses whitespace, and reflowed lines must not light up). Token sequences are diffed with
  * diff-match-patch on a one-code-unit-per-token encoding, then cleaned up on tokens (cleanup.ts: whole-word
- * replacements, `cleanupSemantic` counted in words, natural boundaries) (IMPLEMENTATION 3.6 step 4).
+ * replacements, `cleanupSemantic` counted in words, natural boundaries).
  */
 import { makeDiff } from '@sanity/diff-match-patch';
 import { cleanupTokens, mergeOps, type D } from './cleanup';
@@ -32,11 +32,11 @@ export function segmentWords(text: string): WordSeg[] {
 }
 
 /** Matching key of a plain segment: whitespace → `' '`. */
-export function segKey(s: WordSeg): string {
+function segKey(s: WordSeg): string {
   return s.ws ? ' ' : s.text;
 }
 
-export interface KeyDiffOp {
+interface KeyDiffOp {
   readonly op: -1 | 0 | 1;
   readonly aFrom: number;
   readonly aTo: number;

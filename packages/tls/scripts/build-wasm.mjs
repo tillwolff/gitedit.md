@@ -5,7 +5,7 @@
 // and assembly files for wasm32) and wasm-bindgen-cli at the version in rust/Cargo.toml:
 //   cargo install wasm-bindgen-cli --version 0.2.130 --locked
 // The output is committed, so building the app needs no Rust; `--check` rebuilds into a temporary folder and fails when
-// the committed files differ (the build is reproducible with the pinned toolchain; the Tests workflow checks it, F58).
+// the committed files differ (the build is reproducible with the pinned toolchain; the Tests workflow checks it).
 //
 // Reproducible on any Linux machine (the committed build and the Tests workflow use Ubuntu 24.04 with its clang 18):
 // panic messages carry source paths, so the build maps the cargo registry and this crate to fixed folders

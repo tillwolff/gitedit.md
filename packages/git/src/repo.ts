@@ -35,8 +35,9 @@ import type {
 } from './types';
 
 /**
- * The git engine interfaces (IMPLEMENTATION 3.7). Desktop: the system git CLI driven by `createCliGitEngine`
- * (this package, on a ProcessRunner port, running in the host). Web (deferred): isomorphic-git + sparse layer.
+ * The git engine interfaces. Desktop: the system git CLI driven by `createCliGitEngine`
+ * (this package, on a ProcessRunner port, running in the host). Web: `@gitedit/git/web` (isomorphic-git with a sparse
+ * layer, `src/web/`) in the web app's repo worker (D-60).
  *
  * Cross-cutting rules for every implementation:
  * - **Only git writes to `.git`** (FR-GIT-11). No private git state; GitEdit markers live in app data.

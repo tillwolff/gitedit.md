@@ -2,6 +2,7 @@
 .gx-root {
   height: 100vh;
   overflow: auto;
+  scrollbar-gutter: stable;
   background: var(--ge-paper);
   color: var(--ge-ink);
   font-family: var(--ge-font-sans);

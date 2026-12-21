@@ -39,7 +39,7 @@ afterAll(async () => {
 });
 
 const git = createNodeProcessRunner();
-// The git driver's environment rules (IMPLEMENTATION 3.7): English messages, no optional locks.
+// The git driver's environment rules: English messages, no optional locks.
 const GIT_ENV = { LANGUAGE: 'C', LC_ALL: 'C', GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0' };
 
 describe('against the fixture repository (tools/fixture-repo)', () => {

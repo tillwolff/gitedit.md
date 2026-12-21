@@ -1,5 +1,5 @@
 /**
- * Editor styles (Edit.md §2.3, Source.md §2.4) on the `@gitedit/ui` tokens (`--ge-*`, defined by
+ * Editor styles on the `@gitedit/ui` tokens (`--ge-*`, defined by
  * `@gitedit/ui/tokens.css`, which the app loads; fallbacks keep the editor usable without it). Black and white only:
  * colour appears for warnings and errors (Mermaid/TeX errors, the caution/warning alerts).
  *
@@ -9,7 +9,7 @@
  * block bars) keeps its size. Font sizes, not CSS `zoom`: ProseMirror and CodeMirror map pointer and caret
  * coordinates themselves, which `zoom` on an ancestor would throw off.
  */
-export const EDITOR_CSS = /* css */ `
+const EDITOR_CSS = /* css */ `
 .ge-editor{position:relative;height:100%;min-height:0;display:flex;flex-direction:column;background:var(--ge-paper,#fff);color:var(--ge-ink,#0a0a0a);font-family:var(--ge-font-sans,system-ui,sans-serif)}
 .ge-editor [hidden]{display:none !important}
 .ge-ed-scroller{flex:1 1 auto;min-height:0;overflow:auto;position:relative}
@@ -37,7 +37,7 @@ img.ProseMirror-separator{display:inline !important;border:none !important;margi
 .ProseMirror-focused .ProseMirror-gapcursor{display:block}
 .ge-ed-prose ::selection{background:var(--ge-surface-selection,#d9d9d9)}
 
-/* ---- content (Edit.md §2.3) */
+/* ---- content */
 .ge-ed-prose > :first-child{margin-top:0}
 .ge-ed-prose p{margin:14px 0 0}
 .ge-ed-prose h1{margin:28px 0 0;font-size:calc(var(--ge-fs-400,40px) * var(--ge-ed-text-scale,1));line-height:var(--ge-lh-tight,1.15);font-weight:700;letter-spacing:var(--ge-tracking-h1,-0.025em);color:var(--ge-ink,#0a0a0a)}
@@ -155,14 +155,14 @@ img.ProseMirror-separator{display:inline !important;border:none !important;margi
 .ge-ed-math-inline.is-selected{outline:2px solid var(--ge-ink,#0a0a0a);outline-offset:1px}
 .ge-ed-math-inline.is-error{color:var(--ge-danger,#cf222e)}
 
-/* ---- block handle (Edit.md §2.3 a) */
+/* ---- block handle */
 .ge-ed-handle{position:absolute;display:flex;gap:2px}
 .ge-ed-handle button{height:26px;display:flex;align-items:center;justify-content:center;padding:0;border:0;border-radius:6px;background:transparent;color:var(--ge-text-tertiary,#6b6b6b);cursor:pointer}
 .ge-ed-handle__plus{width:24px}
 .ge-ed-handle__grip{width:20px;cursor:grab !important}
 .ge-ed-handle button:hover,.ge-ed-handle button:focus-visible{background:var(--ge-surface-track,#f0f0f0);color:var(--ge-text-strong,#262626)}
 
-/* ---- formatting toolbar (Edit.md §2.3 e) */
+/* ---- formatting toolbar */
 .ge-ed-toolbar{position:absolute;display:flex;align-items:center;gap:2px;padding:4px;border-radius:10px;background:var(--ge-surface-toolbar,#0a0a0a);box-shadow:var(--ge-shadow-toolbar,0 10px 28px rgba(0,0,0,.2))}
 .ge-ed-tb__btn{height:28px;min-width:28px;border:0;border-radius:6px;background:transparent;color:var(--ge-on-ink,#fff);cursor:pointer;font-family:inherit;font-size:13.5px;display:flex;align-items:center;justify-content:center;padding:0}
 .ge-ed-tb__btn:hover{background:var(--ge-surface-on-ink-hover,#262626)}
@@ -174,7 +174,7 @@ img.ProseMirror-separator{display:inline !important;border:none !important;margi
 .ge-ed-tb__s{text-decoration:line-through}
 .ge-ed-tb__sep{width:1px;height:16px;margin:0 2px;background:var(--ge-border-on-ink,#404040)}
 
-/* ---- slash menu (Edit.md §2.3 f) */
+/* ---- slash menu */
 .ge-ed-slash{position:absolute;box-sizing:border-box;border:1px solid var(--ge-border-strong,#d6d6d6);border-radius:12px;background:var(--ge-paper,#fff);box-shadow:var(--ge-shadow-slash,0 16px 48px rgba(0,0,0,.14),0 2px 6px rgba(0,0,0,.06));overflow:hidden}
 .ge-ed-slash__cols{display:grid;column-gap:8px;padding:10px;max-height:min(298px,50vh);overflow:auto}
 .ge-ed-slash__col{display:flex;flex-direction:column}
@@ -280,7 +280,7 @@ textarea.ge-ed-picker__input{height:auto;padding:8px 10px;font-family:var(--ge-f
 .ge-ed-pc__action{height:26px;padding:0 8px;border:0;border-radius:6px;background:transparent;font-family:inherit;font-size:12px;color:var(--ge-text-secondary,#595959);cursor:pointer}
 .ge-ed-pc__action:hover{background:var(--ge-surface-hover,#f2f2f2);color:var(--ge-ink,#0a0a0a)}
 
-/* focus rings (proposed in Edit.md §4.4) */
+/* focus rings */
 .ge-editor button:focus-visible,.ge-editor select:focus-visible{outline:2px solid var(--ge-ink,#0a0a0a);outline-offset:2px}
 .ge-ed-toolbar button:focus-visible{outline-color:var(--ge-on-ink,#fff);outline-offset:-2px}
 

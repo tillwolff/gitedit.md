@@ -7,10 +7,9 @@
  *   browser or stays in its storage. Elsewhere (no OPFS or Trusted Types) the demo runs on the mock services, the same
  *   ones `pnpm dev:web` uses.
  * - Any other path runs the real services (`real-services.ts`) over the tab's repo worker (`repo/`: repositories in
- *   OPFS, app data in IndexedDB, git over the encrypted relay; the web plan's phase 2, D-60) and starts at the web
- *   start page (WebStart): open a public repository by its address, then read it, offline too. Repositories are
- *   read-only until the web app writes (phase 3). A reload reopens the tab's repository before the app renders, so
- *   it starts where the tab was (`reopen.ts`).
+ *   OPFS and local folders, app data in IndexedDB, git over the encrypted relay; D-60, D-61) and starts at the web
+ *   start page (WebStart). A reload reopens the tab's repository before the app renders, so it starts where the tab
+ *   was (`reopen.ts`).
  *
  * Production builds register the service worker (`register-sw.ts`), so the app opens offline after one visit.
  *
@@ -19,7 +18,7 @@
  *
  * `data-repo-worker` on `<html>` reports whether the repo worker answers (`ready` or `failed`), `data-services`
  * which services run (`mock` or `real`) and `data-workers` whether the workspace, markdown and checks workers have
- * started (`idle` on the start page, `started` once a repository opens; F58), for the Playwright suite.
+ * started (`idle` on the start page, `started` once a repository opens), for the Playwright suite.
  */
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -44,12 +43,12 @@ import { createWebShell, pageShellEnv, type WebShell } from './web-shell';
 
 /** The desktop release or beta installer version, provided by vite.config.ts (#187). */
 declare const __GITEDIT_APP_VERSION__: string;
-/** The commit this build was made from, or `null` (`vite.config.ts` `define`, F58). */
+/** The commit this build was made from, or `null` (`vite.config.ts` `define`). */
 declare const __GITEDIT_SOURCE_COMMIT__: string | null;
 
 /**
  * Where the demo lands: the sample repository's deploy guide (the real demo repository and the mock keep their docs in
- * `docs/`). Not read from the mock, which loads only when the demo runs on it (F58).
+ * `docs/`). Not read from the mock, which loads only when the demo runs on it.
  */
 const DEMO_LANDING = 'docs/guides/deploy.md';
 
@@ -201,7 +200,7 @@ function keepSandboxForOffline(): void {
 
 /**
  * The demo on the mock services (browsers that cannot run the app, or a sample repository that did not open). The mock
- * (sample data, Shiki, `@gitedit/render` with KaTeX) loads only here, so the start page never downloads it (F58).
+ * (sample data, Shiki, `@gitedit/render` with KaTeX) loads only here, so the start page never downloads it.
  */
 function startMockDemo(web: ReturnType<typeof createWebShell>): void {
   const diag = document.documentElement.dataset;

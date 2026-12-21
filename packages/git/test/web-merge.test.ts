@@ -1,5 +1,5 @@
 /**
- * The web engine's merges, conflicts and set-aside changes (F57), checked
+ * The web engine's merges, conflicts and set-aside changes, checked
  * against real git on copies of the same repository: `git merge --no-ff --no-commit` in one, the writer's `merge` in
  * the other, then the index (`ls-files -s`), every file, `MERGE_MSG` and `git status` must be the same; likewise for
  * finishing (the same tree and parents), cancelling (`merge --abort`), resolving, and `git stash push` / `apply` /
@@ -295,7 +295,7 @@ describe('merge (git merge --no-ff --no-commit)', () => {
     expect(gitTry(t.gitDir, ['merge', '--no-ff', '--no-commit', 'feature']).status).not.toBe(0);
   });
 
-  it('refuses an untracked folder where an incoming file comes, before changing anything (review of F57)', async () => {
+  it('refuses an untracked folder where an incoming file comes, before changing anything', async () => {
     const dir = scenario({ base: { 'a.md': page() }, feature: { 'a.md': page(30, { 1: 'x' }), 'notes.md': 'n\n' }, main: {} });
     writeFiles(dir, { 'notes.md/draft.md': 'mine\n' });
     const t = await twins(dir);
@@ -309,7 +309,7 @@ describe('merge (git merge --no-ff --no-commit)', () => {
   });
 });
 
-describe('renames that meet another file (merge-ort parity, review of F57)', () => {
+describe('renames that meet another file (merge-ort parity)', () => {
   const other = (n = 30) => Array.from({ length: n }, (_, i) => `entry ${i} of the notes`).join('\n') + '\n';
 
   it("a rename onto a file the other side added keeps the other side's edits of the old name (ours renames)", async () => {
@@ -424,7 +424,7 @@ describe('finishing, cancelling and resolving a merge', () => {
     expect(await t.reader.operation()).toBeNull();
   });
 
-  it('refuses to cancel over edits made after the merge started, as git merge --abort does (review of F57)', async () => {
+  it('refuses to cancel over edits made after the merge started, as git merge --abort does', async () => {
     const t = await mergeBoth(conflicted());
     // An auto-merged page edited again, and a resolved page edited again.
     git(t.gitDir, ['checkout', '--theirs', '--', 'docs/a.md']);
@@ -536,7 +536,7 @@ describe('set-aside changes (git stash)', () => {
     expect(git(t.webDir, ['stash', 'list', '--format=%gs'])).toContain('before switching to feature');
   });
 
-  it('writes the set-aside version of an image both sides changed next to it, so resolving cannot lose it (review of F57)', async () => {
+  it('writes the set-aside version of an image both sides changed next to it, so resolving cannot lose it', async () => {
     const png = (n: number) => Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0, n, 1, 2, 3]);
     const dir = scenario({ base: { 'img.png': png(1) }, feature: { 'img.png': png(2) }, main: {} });
     writeFiles(dir, { 'img.png': png(3) });
@@ -550,7 +550,7 @@ describe('set-aside changes (git stash)', () => {
     expect([...readFileSync(nodePath.join(t.webDir, 'img.png'))]).toEqual([...png(2)]);
   });
 
-  it('sets aside a file staged as deleted that is also a new file on disk as git stash push -u does (review of F57)', async () => {
+  it('sets aside a file staged as deleted that is also a new file on disk as git stash push -u does', async () => {
     const dir = scenario({ base: { 'a.md': 'a\n', 'b.md': 'b\n' }, feature: {}, main: {} });
     git(dir, ['rm', '-q', '--cached', 'a.md']);
     writeFiles(dir, { 'a.md': 'a again\n' });

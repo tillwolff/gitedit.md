@@ -18,7 +18,7 @@ import { pipelinePng } from './lib/assets.mjs';
 import { ignoredFiles } from './lib/edge-cases.mjs';
 import { buildManifest } from './lib/manifest.mjs';
 
-export const GENERATOR = 'gitedit-fixture-repo';
+const GENERATOR = 'gitedit-fixture-repo';
 export const STATES = ['changes', 'clean', 'merge-ready', 'merging'];
 
 const USAGE = `Usage: node tools/fixture-repo/create.mjs <dest> [options]

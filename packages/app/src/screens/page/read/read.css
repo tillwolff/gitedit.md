@@ -1,6 +1,6 @@
 /*
  * Page screen: Read layout, properties, outline, Last change, notices, placeholder editor (owner: app/screens/page).
- * Values from design-specs/Main.md §2.3-2.5 (rendered blocks are styled by @gitedit/render/styles.css). Tokens only.
+ * Rendered blocks are styled by @gitedit/render/styles.css. Tokens only.
  */
 
 /* ---------------------------------------------------------------- page screen frame */
@@ -40,7 +40,7 @@
   color: var(--ge-text-strong);
 }
 
-/* ---------------------------------------------------------------- Read layout (Main.md §2.3) */
+/* ---------------------------------------------------------------- Read layout */
 .ge-read {
   flex-grow: 1;
   min-height: 0;
@@ -55,7 +55,7 @@
   display: flex;
   flex-direction: column;
 }
-/* The scroller and what floats over it (the find bar, F49). */
+/* The scroller and what floats over it (the find bar). */
 .ge-read__pane {
   position: relative;
   flex-grow: 1;
@@ -68,7 +68,7 @@
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  /* Keep the 680px column centred in the full 928px column (Main.md §2.4: x 404) with classic scrollbars too. */
+  /* Keep the 680px column centred in the full 928px column (x 404) with classic scrollbars too. */
   scrollbar-gutter: stable both-edges;
   outline: none;
 }
@@ -88,6 +88,7 @@
   flex-direction: column;
   gap: 28px;
   overflow-y: auto;
+  scrollbar-gutter: stable;
 }
 @container ge-read (max-width: 960px) {
   .ge-read__aside {
@@ -102,7 +103,7 @@
   color: var(--ge-text-secondary);
 }
 
-/* ---------------------------------------------------------------- properties (Main.md §2.4 item 1, FR-MD-03) */
+/* ---------------------------------------------------------------- properties (FR-MD-03) */
 .ge-props + .ge-markdown {
   margin-top: 20px;
 }
@@ -232,7 +233,7 @@
   border-top: 0;
 }
 
-/* ---------------------------------------------------------------- outline (Main.md §2.5, FR-MD-10) */
+/* ---------------------------------------------------------------- outline (FR-MD-10) */
 .ge-toc ul {
   display: flex;
   flex-direction: column;
@@ -279,7 +280,7 @@
   white-space: nowrap;
 }
 
-/* ---------------------------------------------------------------- Last change (Main.md §2.5 item 2) */
+/* ---------------------------------------------------------------- Last change */
 .ge-lastchange {
   display: flex;
   flex-direction: column;
@@ -390,6 +391,7 @@
   flex-grow: 1;
   min-width: 0;
   overflow-y: auto;
+  scrollbar-gutter: stable;
 }
 .ge-pageph__preview > .ge-markdown {
   width: 420px;
@@ -422,7 +424,7 @@
   border-radius: var(--ge-radius-4);
 }
 
-/* ---------------------------------------------------------------- find on this page (F49, FR-EDIT-17) */
+/* ---------------------------------------------------------------- find on this page (FR-EDIT-17) */
 /* Floats at the top right of the page like the editor's find bar (Edit and Source). */
 .ge-read-find {
   position: absolute;
@@ -470,4 +472,14 @@
   background-color: color-mix(in srgb, var(--ge-ink) 30%, transparent);
   text-decoration: underline 2px var(--ge-ink);
   text-underline-offset: 3px;
+}
+/* A page the Markdown parser is not given (#186): its text as it is written, wrapped like Source. */
+.ge-plain-source {
+  margin: 0;
+  font-family: var(--ge-font-mono);
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: none;
 }

@@ -1,5 +1,5 @@
 /**
- * Shell services the app calls through the PAL (IMPLEMENTATION 2.6): native dialogs, opening URLs, the OS file
+ * Shell services the app calls through the PAL: native dialogs, opening URLs, the OS file
  * manager, and account state. Confirmation dialogs are always in-app (React), never native.
  */
 
@@ -59,7 +59,7 @@ export type AccountStatus =
       readonly avatarUrl?: string;
       readonly method: 'oauth' | 'device' | 'pat';
       /**
-       * Browser sign-in through a GitHub App (F3, D-14): the page where the user chooses the repositories the app may
+       * Browser sign-in through a GitHub App (D-14): the page where the user chooses the repositories the app may
        * reach (its token works only there). Absent for personal access tokens.
        */
       readonly accessUrl?: string;
@@ -72,7 +72,7 @@ export type AccountStatus =
     }
   | { readonly provider: string; readonly state: 'error'; readonly message: string };
 
-/** The renderer never sees tokens; it sees account state only (IMPLEMENTATION 3.11). */
+/** The renderer never sees tokens; it sees account state only. */
 export interface AccountService {
   status(provider: string): Promise<AccountStatus>;
   signIn(provider: string, o?: { method: 'oauth' | 'device' | 'pat'; token?: string }): Promise<AccountStatus>;

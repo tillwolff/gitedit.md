@@ -1,5 +1,5 @@
 /**
- * `@gitedit/drawio` (D-17, IMPLEMENTATION 3.9, FR-DIO-*): everything about draw.io diagrams that is not UI.
+ * `@gitedit/drawio` (D-17, FR-DIO-*): everything about draw.io diagrams that is not UI.
  *
  * - Root entry (DOM-free, runs in workers and Node): diagram formats, reading the embedded `mxfile` XML out of
  *   `.drawio`, `.drawio.svg` and `.drawio.png`, the canonical form for dirty tracking, and `normalizeDiagramSave`
@@ -20,16 +20,14 @@ export {
   isDiagramPath,
   normalizeDiagramSave,
   svgRootTag,
-  svgWithContent,
   type DiagramFormat,
   type DiagramPageInfo,
   type DiagramSaveInput,
   type DiagramSaveOutput,
 } from './diagram';
-export { base64ToBytes, bytesToBase64, compressDiagram, decompressDiagram } from './bytes';
+export { compressDiagram, decompressDiagram } from './bytes';
 export { crc32, isPng, MAX_CANVAS_SIDE, pngExportDownscaled, pngSize, readPngChunks, readPngDiagram, writePngDiagram, type PngChunk } from './png';
 export {
-  DRAWIO_ENTRY,
   DRAWIO_PNG_SCALE,
   DRAWIO_RENDER_HOST,
   DRAWIO_VERSION,
@@ -66,8 +64,6 @@ export {
   findDiagramPage,
   hasDiagramXml,
   leakedArguments,
-  MAX_MODEL_CELLS,
-  MAX_MODEL_CHARS,
   modelCellIndex,
   modelCells,
   modelPagesFromInput,

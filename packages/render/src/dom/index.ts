@@ -18,20 +18,19 @@
  * Requirement IDs: FR-MD-04, FR-MD-06 (copy), FR-MD-07 (link clicks, anchors), FR-MD-10 (anchor scrolling), NFR-03,
  * NFR-07, NFR-08 (remote images).
  */
-export { commitBlocks, detectTheme, type CommitHandle, type CommitOptions } from './commit';
+export { commitBlocks, type CommitHandle, type CommitOptions } from './commit';
 export { htmlPolicy, HTML_POLICY_NAME, type HtmlPolicy, type TrustedTypePolicyLike } from './policy';
 export { createMermaidHost, frameOrigin, mermaidCacheKey, type MermaidHostOptions } from './host';
 export { attachDiagramZoom, formatZoom, type DiagramZoom, type DiagramZoomOptions } from './zoom';
 export { mountMermaidFigure, type MermaidFigure, type MountOptions } from './figure';
-export { anchorId, findAnchorTarget, ID_PREFIX } from './anchors';
-export { purifySvg, purifyToFragment, ALLOWED_URI } from './purify';
+export { anchorId, findAnchorTarget } from './anchors';
+export { purifySvg, purifyToFragment } from './purify';
 export {
   buildExportDocument,
   exportCss,
   exportCssFonts,
   exportCsp,
   resolveLightDark,
-  EXPORT_UNLINKED_CLASS,
   type ExportedDocument,
   type ExportHooks,
   type ExportOptions,

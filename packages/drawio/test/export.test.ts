@@ -256,7 +256,7 @@ describe('export requests (embed protocol, FR-DIO-07)', () => {
     expect(drawioPngExportRequest()).not.toHaveProperty('transparent');
   });
 
-  it('export replies carry the scale draw.io drew a PNG at (B6)', () => {
+  it('export replies carry the scale draw.io drew a PNG at', () => {
     expect(parseDrawioMessage('{"event":"export","format":"xmlpng","data":"d","xml":"x","message":{"gitEditId":"ge-3","scale":0.71}}')).toMatchObject({
       message: { gitEditId: 'ge-3', scale: 0.71 },
     });
@@ -265,7 +265,7 @@ describe('export requests (embed protocol, FR-DIO-07)', () => {
     });
   });
 
-  it('pngExportDownscaled: a lower scale than asked, or an image as long as the canvas side limit (B6)', () => {
+  it('pngExportDownscaled: a lower scale than asked, or an image as long as the canvas side limit', () => {
     const png = (w: number, h: number) => {
       const b = new Uint8Array(33);
       b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);

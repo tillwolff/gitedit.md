@@ -16,8 +16,7 @@ every variant and state, light and dark side by side.
 - Light and dark follow the OS (FR-UX-03). Every colour token is a `light-dark()` pair, so `data-theme="light|dark"`
   forces a theme on `<html>` (settings) **or on any subtree** (gallery, previews).
 - Fonts: Geist and Geist Mono, bundled via `@fontsource-variable/*` (no network fonts).
-- Visual source of truth: the design boards and `design-specs/*.md` (§2 layout, §3 components, §7 icons). Icon paths
-  are copied verbatim from the specs.
+- Visual source of truth: the design boards. Icon paths are copied verbatim from the design specs.
 
 ## Entry points
 
@@ -35,9 +34,9 @@ every variant and state, light and dark side by side.
 | `icons.tsx` | `Icon` (89 glyphs, `ICON_NAMES`, each drawn in the gallery's Icons section; among them the Checks and Settings glyphs `x-circle`, `check-circle`, `list-checks`, `wand`, `files`, `settings`, `log-out`, the AI glyphs `chat`, `plug`, `activity`, `text-cursor`, `select-dashed`, `diagram`, `stop`, `text-shorter`, `check-circle-thin`, `pen-line`, `printer` (Print…, FR-MD-13), `flask` (the web app's demo banner), and the AI provider marks `brand-anthropic` (simple-icons, CC0), `brand-copilot` (Primer Octicons in simple-icons' version, MIT; notice in `apps/desktop/build/ATTRIBUTION.txt`) and `terminal` (Codex, D-42); plus spec aliases such as `file`, `dots-horizontal`, `refresh-cw`, `warning-triangle`, `close`), `Mark`, `Logo`, `AppIcon` | all, Logos, Problems, Settings |
 | `tooltip.tsx` | `Tooltip` (one-line and rich), `TooltipBubble` (static), `withHint`, `PressHint` | Merge RichTooltip, every hint |
 | `primitives.tsx` | `Button` (primary, secondary, quiet, ghost, link, danger, on-dark, on-dark-solid; heights 24-48), `LinkButton`, `TextLink`, `IconButton` (ghost, bordered, outlined, toggle, inverse, on-dark; 20/24/28/32), `ToggleButton`, `Kbd` (light, inButton, onDark, field, row), `KeyHint`, `KeyHintBar`, `SegmentedControl` (md, sm, xs, icon), `VisuallyHidden` | all |
-| `badges.tsx` | `StatusLetter` / `GitStatusBadge` (M A D R U C), `Chip` (mono, label, small, tones), `StatusChip`, `Badge` (Suggested, HEAD), `PropertyPill`, `ModePill`, `StatusDot`, `ChangeDot`, `DiffStat`, `IconTile`, `RadioDot`, `Swatch`, `HighlightedText` | PageTree, Changes, Compare, Merge, Setup, CommitPicker, Main, Source |
+| `badges.tsx` | `StatusLetter` (M A D R U C), `Chip` (mono, label, small, tones), `StatusChip`, `Badge` (Suggested, HEAD), `PropertyPill`, `ModePill`, `StatusDot`, `ChangeDot`, `DiffStat`, `IconTile`, `RadioDot`, `Swatch`, `HighlightedText` | PageTree, Changes, Compare, Merge, Setup, CommitPicker, Main, Source |
 | `menu.tsx` | `Menu` (header 34 / context 32 density, inline mode), `MenuItem` (icon, shortcut, meta, description, destructive, leading tile, submenu chevron), `MenuSection` (heading; single / multiple selection with a trailing check), `MenuSeparator`, `MenuTrigger`, `SubmenuTrigger`, `ContextMenu`, `Popover` | PageMenu, Folder, Branch, Edit slash menu |
-| `dialog.tsx` | `Modal`, `DialogTrigger`, `DialogHeader`, `DialogBody`, `DialogFooter`, `DialogFrame` (static), `ConfirmDialog` | BranchPicker, CommitPicker, MergeStart, QuickOpen |
+| `dialog.tsx` | `Modal`, `DialogHeader`, `DialogBody`, `DialogFooter`, `DialogFrame` (static), `ConfirmDialog` | BranchPicker, CommitPicker, MergeStart, QuickOpen |
 | `fields.tsx` | `TextField`, `TextArea`, `SearchField` (filter, compact, large, palette + shortcut), `Checkbox` (ink, mine, theirs), `RadioGroup`, `Radio` (with description), `Select` (ghost, picker, field) | Changes, Merge, Setup, PageTree, Welcome, pickers, Folder, Edit |
 | `switch.tsx` | `Switch` (on/off, 40 × 24 track and 18 knob; `role="switch"`, Space toggles, optional visible label) | Settings |
 | `split-button.tsx` | `SplitButton` (a main action joined to a menu button that names what it applies to, "Run checks \| All pages ▾"; two real buttons in a `role="group"`, each with a "Press to …" hint) | Problems |

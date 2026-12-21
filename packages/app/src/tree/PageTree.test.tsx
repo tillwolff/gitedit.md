@@ -59,7 +59,7 @@ Object.defineProperty(HTMLElement.prototype, 'offsetWidth', {
   },
 });
 
-describe('PageTree (PageTree.md; FR-TREE-01..15, NFR-11)', () => {
+describe('PageTree (FR-TREE-01..15, NFR-11)', () => {
   beforeEach(() => {
     location.hash = '#/page?path=docs%2Fguides%2Fdeploy.md&mode=read';
     useUiStore.setState({ treeFilter: '', treeMenu: null });
@@ -319,7 +319,7 @@ describe('PageTree (PageTree.md; FR-TREE-01..15, NFR-11)', () => {
     expect(within(menu).getByRole('menuitem', { name: /Export as PDF/ }).textContent).toBe('Export as PDF…This page and the 3 pages below it');
   });
 
-  it('copies a folder with every page in it as one block for an AI tool, with their paths (FR-AI-04, F14)', async () => {
+  it('copies a folder with every page in it as one block for an AI tool, with their paths (FR-AI-04)', async () => {
     const user = userEvent.setup();
     const services = mount() as ReturnType<typeof createMockServices>;
     await waitFor(() => expect(rows().length).toBe(13));

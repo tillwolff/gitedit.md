@@ -41,7 +41,7 @@ afterEach(() => {
   document.body.innerHTML = '';
 });
 
-describe('DrawioClient (IMPLEMENTATION 3.9, slow-disk audit D-36)', () => {
+describe('DrawioClient (slow-disk audit, D-36)', () => {
   it('a reply that never comes frees the request slot after a time that grows with the diagram, not after 30 s', async () => {
     const { client, posted, send } = setup();
     send({ event: 'init' });

@@ -1,7 +1,7 @@
 /**
  * Writes before the window closes, the app quits, an update installs, the repository closes and git operations run
  * (NFR-05, D-36), and which git operations are GitEdit's own (no "changed outside GitEdit.md" marks), against the real
- * services over the in-memory host. Regressions of the D-36 review:
+ * services over the in-memory host. Regressions:
  * - a new slash-menu diagram's first write inserts its image into its page during the flush; the page is written too;
  * - a page whose write fails is still pending after the flush, and the flush says when the diagram editor could not
  *   write: the contract of the desktop renderer's answer to `before-close` (`writeBeforeClose` in

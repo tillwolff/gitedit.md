@@ -20,7 +20,7 @@ function renderShell() {
 const treeWidth = (services: ReturnType<typeof createMockServices>) => services.settings.value.get().treeWidth;
 const cssWidth = () => document.documentElement.style.getPropertyValue('--ge-tree-width');
 
-describe('AppShell side panel divider (Main.md §2.1: 280 is the minimum)', () => {
+describe('AppShell side panel divider (280 is the minimum)', () => {
   beforeEach(() => {
     location.hash = '#/page?path=docs%2Fguides%2Fdeploy.md&mode=read';
     window.innerWidth = 1440;

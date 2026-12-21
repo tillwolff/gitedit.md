@@ -76,7 +76,7 @@ describe('Edit view (Edit board; FR-EDIT-01, FR-EDIT-15, D-36)', { timeout: 20_0
     expect(screen.queryByRole('button', { name: /^Save/ })).toBeNull();
     expect(screen.getByRole('button', { name: 'Page history' })).toBeTruthy();
 
-    // Edit.md §2.4: the outline without the Last change box.
+    // The outline without the Last change box.
     const aside = screen.getByRole('complementary', { name: 'On this page' });
     expect(
       within(aside)

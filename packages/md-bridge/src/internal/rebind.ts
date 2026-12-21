@@ -1,6 +1,6 @@
 import type { Node as PMNode } from 'prosemirror-model';
 import { isEmptyParagraph, startsWithText } from './keys';
-import { newBlockId, type CellSrc, type ContainerSrc, type ListSrc, type RowSrc, type SrcNode, type TableSrc, type TextSrc } from './model';
+import { isPhantom, newBlockId, type CellSrc, type ContainerSrc, type ListSrc, type RowSrc, type SrcNode, type TableSrc, type TextSrc } from './model';
 
 /**
  * After validation, the source tree comes from projecting the re-parsed bytes. `rebind` points it at the user's
@@ -66,11 +66,11 @@ function boxLine(src: ContainerSrc, pm: PMNode): { headTo: number; checkbox: { f
 function rebindChildren(srcs: readonly SrcNode[], pm: PMNode, headTo: number, start?: number): SrcNode[] | null {
   const out: SrcNode[] = [];
   let k = 0;
-  let pos = start ?? (srcs.length && !isPhantomSrc(srcs[0]!) ? srcs[0]!.from : headTo);
+  let pos = start ?? (srcs.length && !isPhantom(srcs[0]!) ? srcs[0]!.from : headTo);
   for (let i = 0; i < pm.childCount; i++) {
     const c = pm.child(i);
     const s = srcs[k];
-    if (isEmptyParagraph(c) && (!s || !isPhantomSrc(s))) {
+    if (isEmptyParagraph(c) && (!s || !isPhantom(s))) {
       const pid = (c.attrs['blockId'] as string | null) ?? newBlockId();
       const ph: TextSrc = { kind: 'text', id: pid, pm: c, from: pos, to: pos, cFrom: 0, cTo: 0, atoms: [], phantom: true };
       out.push(ph);
@@ -85,12 +85,8 @@ function rebindChildren(srcs: readonly SrcNode[], pm: PMNode, headTo: number, st
   }
   // Source children without a ProseMirror node (should not happen after a key match).
   while (k < srcs.length) {
-    if (!isPhantomSrc(srcs[k]!)) return null;
+    if (!isPhantom(srcs[k]!)) return null;
     k++;
   }
   return out;
-}
-
-function isPhantomSrc(s: SrcNode): boolean {
-  return s.kind === 'text' && s.phantom === true;
 }

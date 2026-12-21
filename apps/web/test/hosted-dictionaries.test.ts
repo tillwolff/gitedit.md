@@ -47,7 +47,7 @@ describe('spelling dictionaries from the app’s own origin (D-33, D-60)', () =>
   });
 });
 
-describe('the built-in English (US) dictionary of a build (review R3-10)', () => {
+describe('the built-in English (US) dictionary of a build', () => {
   /** Runs the plugin's `buildStart` as a build (or the dev server) would. */
   const start = async (command: 'build' | 'serve', o: Parameters<typeof hostedDictionariesPlugin>[0]) => {
     const plugin = hostedDictionariesPlugin(o);

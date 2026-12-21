@@ -8,7 +8,7 @@ import { ROOT_NODE_ID as ROOT_ID } from './tree/constants';
  * The page tree (FR-TREE-01..15, NFR-02). Built in the workspace worker; the UI receives immutable snapshots plus
  * patches (structural sharing: unchanged nodes keep their identity across versions).
  *
- * Rules (REQUIREMENTS §3, IMPLEMENTATION 3.8):
+ * Rules:
  * - Only files under the docs root that pass `.gitignore` + include/exclude globs appear (FR-REPO-05/08).
  * - A folder with a folder-page file (`pages.folderPageFiles`, matched case-insensitively, first match wins) is a
  *   **folderPage**; its README/index is never listed as a child. Without one it is a **plainFolder**.
@@ -21,7 +21,7 @@ import { ROOT_NODE_ID as ROOT_ID } from './tree/constants';
  *   Wiki format: one name per line without `.md`, unlisted entries appended alphabetically). The docs-root page is
  *   always first.
  * - Git badges come from status; folders aggregate child status (FR-TREE-10). Asset changes count toward the
- *   owning page's changes but do not bubble while assets are hidden (design: PageTree §4).
+ *   owning page's changes but do not bubble while assets are hidden.
  * - Warnings (FR-TREE-15) are attached to nodes.
  *
  * Node ids ({@link TreeNodeId}) are stable string keys derived from paths: files use their RelPath, folders use
@@ -157,7 +157,7 @@ export function applyTreePatch(snapshot: TreeSnapshot, patch: TreePatch): TreeSn
   };
 }
 
-/** The shared label collator (IMPLEMENTATION 3.8: `localeCompare` with options was 30-50x slower). */
+/** The shared label collator (`localeCompare` with options was 30-50x slower). */
 export { labelCollator } from './tree/constants';
 
 /** Parses a `.order` file (Azure DevOps Wiki format): one entry per line, `#` comments and blanks ignored. */
@@ -229,7 +229,7 @@ export function diffTrees(prev: TreeSnapshot, next: TreeSnapshot): TreePatch {
 
 // --- view helpers (pure, used by the UI) ------------------------------------------------------------------------
 
-/** The design's row kinds (PageTree.md §5). */
+/** The row kinds of the page tree. */
 export type TreeRowKind = 'home' | 'page' | 'folderpage' | 'folder' | 'assetfolder' | 'asset';
 
 export interface TreeRow {
@@ -277,8 +277,7 @@ export function isShownInTree(n: TreeNode, showAssets: boolean): boolean {
 }
 
 /**
- * Flattens a snapshot into visible rows, exactly as the PageTree board's script does (PageTree.md §4 "Derived row
- * values"): the docs-root page is the first row (`home`, depth 0), followed by the root's children at depth 0;
+ * Flattens a snapshot into visible rows, exactly as the PageTree board's script does: the docs-root page is the first row (`home`, depth 0), followed by the root's children at depth 0;
  * asset nodes only when `showAssets` (diagram files always, {@link isShownInTree}); filtering keeps a node if it
  * matches or a shown descendant matches; while filtering every remaining parent is expanded.
  */
@@ -354,7 +353,7 @@ function rowKind(n: TreeNode): TreeRowKind {
 }
 
 /** Path shown in tooltips and used by the filter: page file for pages, `folder/` for plain folders. */
-function displayPath(n: TreeNode): string {
+export function displayPath(n: TreeNode): string {
   if (n.pagePath) return n.pagePath;
   return n.kind === 'plainFolder' || n.kind === 'assetFolder' ? `${n.path}/` : n.path;
 }

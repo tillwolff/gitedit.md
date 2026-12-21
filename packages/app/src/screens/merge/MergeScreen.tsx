@@ -14,7 +14,7 @@ import { initialPage, pickRegion, sessionWords, stepConflict, type ConflictPoint
 import './merge.css';
 
 /**
- * Merge · resolve conflicts (design-specs/Merge.md; FR-GIT-07, FR-GIT-14, FR-GIT-02, FR-GIT-04, FR-EDIT-15).
+ * Merge · resolve conflicts (FR-GIT-07, FR-GIT-14, FR-GIT-02, FR-GIT-04, FR-EDIT-15).
  * Left: progress, conflicted and clean pages and assets, the Finish form. Main: one conflict at a time with Mine |
  * Theirs and the Result; an asset (or a page one side deleted) is kept as a whole from one side. Every tick, Done and
  * Reset goes through `merge.resolve` (one undo step each); Ctrl Z / Ctrl Shift Z undo and redo outside text fields. A

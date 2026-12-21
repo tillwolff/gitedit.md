@@ -18,12 +18,13 @@ import {
   type Usage,
 } from '@gitedit/ai';
 import { copilotTranscript } from './ai-copilot';
+import { isRecord } from './ai-runtime-bridge';
 import { abortable } from './ai-runtime-update';
 import type { ChildProcessLike } from './codex-rpc';
 import { SIGNED_OUT, type RuntimeAccount, type RuntimeAdapter, type RuntimeEvent, type RuntimeSession } from './ai-runtime-types';
 
 /**
- * Claude with the user's own Claude plan (F45, D-58): the Claude Code that the user installed and signed in to
+ * Claude with the user's own Claude plan (D-58): the Claude Code that the user installed and signed in to
  * themselves, run unchanged as a {@link RuntimeAdapter}. Anthropic does not allow other apps to offer a Claude sign-in or
  * to use Claude plan credentials, but it allows a user to sign in to the unmodified Claude Code program with their own
  * plan, also inside another product. So GitEdit.md:
@@ -52,7 +53,7 @@ import { SIGNED_OUT, type RuntimeAccount, type RuntimeAdapter, type RuntimeEvent
  *
  * `RuntimeSessionConfig.maxTokens` has no counterpart (Claude Code chooses the output limit).
  */
-export interface ClaudeAdapterOptions {
+interface ClaudeAdapterOptions {
   /** An empty folder the sessions run in (Claude Code gets no file tools). Created when missing. */
   readonly workDir: string;
   readonly log?: (message: string, err?: unknown) => void;
@@ -83,7 +84,7 @@ export type ClaudeRun = (
 ) => Promise<{ readonly code: number | null; readonly stdout: string }>;
 
 /** The oldest Claude Code with every flag {@link claudeArgs} uses (`--permission-prompts` came in 2.1.259). */
-export const CLAUDE_MIN_VERSION = '2.1.259';
+const CLAUDE_MIN_VERSION = '2.1.259';
 /** The flags {@link claudeArgs} needs; a Claude Code whose `--help` lacks one is too old. */
 export const CLAUDE_REQUIRED_FLAGS: readonly string[] = [
   '--input-format',
@@ -100,7 +101,7 @@ export const CLAUDE_REQUIRED_FLAGS: readonly string[] = [
   '--effort',
 ];
 /** The name of our MCP server in Claude Code; the model sees our tools as `mcp__gitedit__<name>`. */
-export const CLAUDE_MCP_SERVER = 'gitedit';
+const CLAUDE_MCP_SERVER = 'gitedit';
 const TOOL_PREFIX = `mcp__${CLAUDE_MCP_SERVER}__`;
 const CLAUDE_EFFORTS: ReadonlySet<Effort> = new Set(['low', 'medium', 'high', 'xhigh', 'max']);
 const START_MS = 60_000;
@@ -301,10 +302,6 @@ function userMessage(text: string, images: readonly ImageData[]): Record<string,
   for (const i of images) content.push({ type: 'image', source: { type: 'base64', media_type: i.mediaType, data: i.data } });
   content.push({ type: 'text', text: text || ' ' });
   return { type: 'user', message: { role: 'user', content }, parent_tool_use_id: null, session_id: '' };
-}
-
-function isRecord(v: unknown): v is Record<string, unknown> {
-  return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
 function num(v: unknown): number {
@@ -513,7 +510,7 @@ function claudeProcess(child: ChildProcessLike, server: McpServer, log: (message
   return p;
 }
 
-/** The Claude account provider (F45, D-58): see {@link ClaudeAdapterOptions}. */
+/** The Claude account provider (D-58): see {@link ClaudeAdapterOptions}. */
 export function createClaudeAdapter(o: ClaudeAdapterOptions): RuntimeAdapter {
   const log = o.log ?? (() => {});
   const env = o.env ?? process.env;

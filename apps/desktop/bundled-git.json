@@ -1,5 +1,5 @@
 {
-  "comment": "The git that ships with the app (Q-02, F6): dugite-native, pinned by release and SHA-256 (the checksums dugite publishes on npm). scripts/bundled-git.mjs fetches it; README 'Bundled git' says how to update it.",
+  "comment": "The git that ships with the app (Q-02): dugite-native, pinned by release and SHA-256 (the checksums dugite publishes on npm). scripts/bundled-git.mjs fetches it; README 'Bundled git' says how to update it.",
   "git": "2.56.1",
   "release": "v2.56.1",
   "build": "238326e",

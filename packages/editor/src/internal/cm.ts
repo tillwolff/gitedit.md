@@ -4,7 +4,7 @@ import { Decoration, EditorView, ViewPlugin, type DecorationSet, type ViewUpdate
 import { RangeSetBuilder, type EditorState, type Extension } from '@codemirror/state';
 import { Tag, styleTags, tags as t } from '@lezer/highlight';
 
-/** Text inside fenced and indented code: plain in Source mode (Source.md §2.4: code inside fences uses `p`). */
+/** Text inside fenced and indented code: plain in Source mode (the `p` style). */
 const codeBlockText = Tag.define();
 
 /** `lang-markdown` tags all code text `monospace`; fenced and indented code blocks get their own tag instead. */
@@ -12,10 +12,10 @@ export const fencedCodeStyle = { props: [styleTags({ 'FencedCode/CodeText CodeBl
 
 /**
  * CodeMirror pieces shared by Source mode and the nested code editors. Source mode is black and white only (weight,
- * grey levels, underline and a tinted background for inline code; Source.md §2.4); code blocks use the syntax colours.
+ * grey levels, underline and a tinted background for inline code); code blocks use the syntax colours.
  */
 
-/** Source mode token styles (Source.md §2.4 table `K`). Code inside fences stays plain (`p`). */
+/** Source mode token styles. Code inside fences stays plain (`p`). */
 export const sourceHighlight = HighlightStyle.define([
   { tag: t.processingInstruction, color: 'var(--ge-text-gutter, #767676)' },
   { tag: t.contentSeparator, color: 'var(--ge-text-gutter, #767676)' },

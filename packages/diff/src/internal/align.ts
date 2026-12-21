@@ -1,5 +1,5 @@
 /**
- * Step 3 of the rendered diff (IMPLEMENTATION 3.6): aligning two block sequences.
+ * Step 3 of the rendered diff: aligning two block sequences.
  *
  * 1. Trim the common prefix and suffix.
  * 2. Anchor on blocks whose key is unique on both sides (patience anchors; longest increasing subsequence).
@@ -23,7 +23,7 @@ export type GenericPair<T> =
 
 export type Pair = GenericPair<BNode>;
 
-export interface AlignOptions {
+interface AlignOptions {
   readonly ignoreWhitespace: boolean;
   readonly theta: number;
 }

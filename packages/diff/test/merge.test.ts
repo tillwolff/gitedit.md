@@ -6,23 +6,19 @@ import { decode, encode } from '@gitedit/text';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   MAX_MARKER_SIZE,
-  MergeResolver,
   applyResolutions,
   buildMergeDocument,
   buildMergeDocumentFromMarkers,
-  diffConflictRegion,
-  hasConflictMarkers,
-  initialEditText,
-  isTicked,
-  mergeCounts,
   mergeTexts,
-  resolutionSummary,
-  toggleResolution,
   type ConflictRegion,
   type MergeDocument,
   type Resolution,
 } from '../src/index';
+import { parseMarkers } from '../src/internal/markers';
 import { git, gitMergeFile, hasGit } from './git-helpers';
+
+/** Whether a canonical text holds at least one complete conflict-marker block. */
+const hasConflictMarkers = (text: string, markerSize = 7): boolean => parseMarkers(text, markerSize).some((p) => p.kind === 'conflict');
 
 interface Stages {
   base: string;
@@ -72,7 +68,6 @@ describe.runIf(hasGit)('merge model on the fixture (Merge board: deploy.md has 2
       expect(doc.regions).toHaveLength(p.endsWith('deploy.md') ? 2 : 1);
       // Unresolved regions keep git-style markers: the result is git's merge output.
       expect(applyResolutions(doc, {}).text).toBe(stages.get(p)!.worktree);
-      expect(mergeCounts(doc, {})).toEqual({ total: doc.regions.length, resolved: 0, left: doc.regions.length });
     }
   });
 
@@ -131,7 +126,7 @@ describe.runIf(hasGit)('merge model on the fixture (Merge board: deploy.md has 2
     }
   });
 
-  it('describes the regions like the Merge board (§8)', () => {
+  it('describes the regions like the Merge board', () => {
     const doc = docOf('docs/guides/deploy.md');
     const [c1, c2] = doc.regions as [ConflictRegion, ConflictRegion];
     expect(c1).toMatchObject({
@@ -164,7 +159,7 @@ describe.runIf(hasGit)('merge model on the fixture (Merge board: deploy.md has 2
     ]);
   });
 
-  it('applies mine / theirs / both / edited and renumbers the following steps (Merge.md "Renumbering")', () => {
+  it('applies mine / theirs / both / edited and renumbers the following steps', () => {
     const doc = docOf('docs/guides/deploy.md');
     const tail = (text: string) => text.slice(text.indexOf('## Deploy steps'), text.indexOf('!!! tip'));
     const c1: Resolution = { kind: 'mine' };
@@ -234,19 +229,6 @@ describe.runIf(hasGit)('merge model on the fixture (Merge board: deploy.md has 2
       const all = Object.fromEntries(fromStages.regions.map((r) => [r.id, { kind: 'theirs' } as Resolution]));
       expect(applyResolutions(fromMarkers, all).text).toBe(applyResolutions(fromStages, all).text);
     }
-  });
-
-  it('gives block-level and word-level detail for the Mine/Theirs panes', () => {
-    const c2 = docOf('docs/guides/deploy.md').regions[1]!;
-    const d = diffConflictRegion(c2);
-    expect(d.mine).toHaveLength(1);
-    const mine = d.mine[0]!;
-    const theirs = d.theirs[0]!;
-    expect(mine).toMatchObject({ type: 'listItem', marker: '2.', change: 'mod' });
-    const text = (b: typeof mine, op: string) => ('runs' in b ? b.runs.filter((r) => r.op === op).map((r) => r.text) : []);
-    expect(text(mine, 'del')).toEqual(['CI', '8']);
-    expect(text(mine, 'add')).toEqual([]);
-    expect(text(theirs, 'add')).toEqual(['the release dashboard', '12']);
   });
 });
 
@@ -328,54 +310,6 @@ describe('merge model (synthetic)', () => {
     const text = 'a\n<<<<<<< x\nb\n=======\nc\n';
     expect(hasConflictMarkers(text)).toBe(false);
     expect(buildMergeDocumentFromMarkers({ path: 'a.md', text }).segments).toEqual([{ kind: 'clean', text }]);
-  });
-
-  it('implements the Merge board ticks, summaries and edit text', () => {
-    expect(toggleResolution(null, 'mine')).toEqual({ kind: 'mine' });
-    expect(toggleResolution({ kind: 'mine' }, 'theirs')).toEqual({ kind: 'both', order: 'mine-first' });
-    expect(toggleResolution({ kind: 'both', order: 'mine-first' }, 'mine')).toEqual({ kind: 'theirs' });
-    expect(toggleResolution({ kind: 'theirs' }, 'theirs')).toBeNull();
-    expect(toggleResolution({ kind: 'edited', text: 'x' }, 'theirs')).toEqual({ kind: 'theirs' });
-    expect(isTicked({ kind: 'both', order: 'mine-first' }, 'theirs')).toBe(true);
-    expect(isTicked({ kind: 'edited', text: '' }, 'mine')).toBe(false);
-    expect(resolutionSummary({ kind: 'mine' }, 'main')).toBe('kept yours');
-    expect(resolutionSummary({ kind: 'theirs' }, 'main')).toBe('kept the version from main');
-    expect(resolutionSummary({ kind: 'both', order: 'mine-first' }, 'main')).toBe('kept both, yours first');
-    expect(resolutionSummary({ kind: 'edited', text: '' }, 'main')).toBe('your own text');
-    // Unresolved: both versions, theirs renumbered to follow mine (Merge board startEdit).
-    expect(initialEditText(doc.regions[0]!, null)).toBe('2. two (mine)\n3. two (theirs)');
-    expect(initialEditText(doc.regions[0]!, { kind: 'theirs' })).toBe('2. two (theirs)');
-  });
-
-  it('undo/redo snapshots every tick, Done and Reset like the Merge board', () => {
-    const r = new MergeResolver(doc);
-    expect(r.counts()).toEqual({ total: 1, resolved: 0, left: 1 });
-    r.toggle('c1', 'mine');
-    r.toggle('c1', 'theirs');
-    expect(r.resolution('c1')).toEqual({ kind: 'both', order: 'mine-first' });
-    expect(r.result().text).toBe('Intro.\n\n1. one\n2. two (mine)\n3. two (theirs)\n4. three\n');
-    r.edit('c1', '2. own');
-    expect(r.counts().resolved).toBe(1);
-    r.reset('c1');
-    expect(r.resolution('c1')).toBeNull();
-    expect(r.canRedo).toBe(false);
-    r.undo();
-    expect(r.resolution('c1')).toEqual({ kind: 'edited', text: '2. own' });
-    r.undo();
-    r.undo();
-    expect(r.resolution('c1')).toEqual({ kind: 'mine' });
-    expect(r.canRedo).toBe(true);
-    r.redo();
-    expect(r.resolution('c1')?.kind).toBe('both');
-    // A new step clears the redo stack.
-    r.toggle('c1', 'mine');
-    expect(r.resolution('c1')).toEqual({ kind: 'theirs' });
-    expect(r.canRedo).toBe(false);
-    r.undo();
-    r.undo();
-    r.undo();
-    expect(r.resolution('c1')).toBeNull();
-    expect(r.canUndo).toBe(false);
   });
 });
 

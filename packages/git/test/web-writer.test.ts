@@ -1,5 +1,5 @@
 /**
- * The web engine's writes (`createWebRepoWriter`, the web plan's phase 3) on a sparse partial clone, checked against
+ * The web engine's writes (`createWebRepoWriter`) on a sparse partial clone, checked against
  * real git: git reads every result (`fsck`, `status`, `log`), the same commit made by git has the same id, the server
  * (`git http-backend`) receives only new objects, and fetch, pull, branch switches and push behave as the CLI engine's.
  */
@@ -164,7 +164,7 @@ describe('commit messages', () => {
     expect(new TextDecoder().decode(out!)).toBe('A\nb\nc\nD\n');
     expect(mergeText(t('a\n'), t('b\n'), t('c\n'))).toBeNull();
     expect(mergeText(t('a\0'), t('b\0'), t('c\0'))).toBeNull();
-    // Bytes stay bytes: a BOM and a Latin-1 é in lines nobody changed come out as they went in (review).
+    // Bytes stay bytes: a BOM and a Latin-1 é in lines nobody changed come out as they went in.
     const bytes = (...parts: (string | number[])[]) => Uint8Array.from(parts.flatMap((p) => (typeof p === 'string' ? [...t(p)] : p)));
     const bom = [0xef, 0xbb, 0xbf];
     expect(mergeText(bytes(bom, 'a\nb\nc\n'), bytes(bom, 'A\nb\nc\n'), bytes(bom, 'a\nb\nC\n'))).toEqual(bytes(bom, 'A\nb\nC\n'));
@@ -241,7 +241,7 @@ describe('commit', () => {
     writeFiles(s.dir, { 'docs/x.md': 'x\n' });
     await w.stage(['docs/x.md' as RelPath]);
     await expect(w.commit({ message: 'x' })).rejects.toMatchObject({ code: 'CONFIG_INVALID', details: { reason: 'web-identity' } });
-    // A line break or `<` would break the commit's header lines (review).
+    // A line break or `<` would break the commit's header lines.
     const bad = createWebRepoWriter({
       fs: s.fs,
       include: docs,
@@ -250,7 +250,7 @@ describe('commit', () => {
       identity: async () => ({ name: 'Eve\ncommitter Mallory <m@x>', email: 'eve@example.com' }),
     });
     await expect(bad.commit({ message: 'x' })).rejects.toMatchObject({ code: 'CONFIG_INVALID', details: { reason: 'web-identity' } });
-    // An empty message stays empty with a sign-off, as git aborts it (review).
+    // An empty message stays empty with a sign-off, as git aborts it.
     await expect(s.writer.commit({ message: '  \n', signoff: true })).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
   });
 });
@@ -269,7 +269,7 @@ describe('unstage, discard, restore', () => {
     expect(porcelain(s.dir)).toBe('');
     // The files outside the checkout are still in the index, untouched.
     expect(git(s.dir, ['ls-files', '-t', 'src']).split('\n')).toEqual(['S src/deep/a/b.ts', 'S src/main.ts']);
-    // A path neither the version nor git knows is refused, as git restore does, and an untracked file stays (review).
+    // A path neither the version nor git knows is refused, as git restore does, and an untracked file stays.
     writeFiles(s.dir, { 'docs/mine.md': 'mine\n' });
     await expect(s.writer.restore(['docs/mine.md' as RelPath], { source: 'HEAD' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
     expect(porcelain(s.dir)).toBe('?? docs/mine.md');
@@ -312,7 +312,7 @@ describe('push', () => {
     await expect(s.writer.createBranch('docs/fix')).rejects.toMatchObject({ code: 'BRANCH_EXISTS' });
     await expect(s.writer.createBranch('docs')).rejects.toMatchObject({ code: 'INVALID_REF' });
     await expect(s.writer.createBranch('bad name')).rejects.toMatchObject({ code: 'INVALID_REF' });
-    // A name that would end its config section early (F58 security review, S5).
+    // A name that would end its config section early.
     await expect(s.writer.createBranch('x"]\n[core]')).rejects.toMatchObject({ code: 'INVALID_REF' });
     await expect(s.writer.createBranch('say"hi')).rejects.toMatchObject({ code: 'INVALID_REF' });
     // One made elsewhere (or before) can still be deleted.
@@ -364,7 +364,7 @@ describe('unpushed', () => {
     expect(gitCount(s.dir)).toBe(0);
   });
 
-  it('refuses to put back a set-aside new file whose name is not NFC, writing nothing (F58 review part 2)', async () => {
+  it('refuses to put back a set-aside new file whose name is not NFC, writing nothing', async () => {
     const s = await setup();
     const nfd = 'docs/cafe\u0301.md';
     // Set aside by git itself: the browser could not have stored the name.
@@ -377,7 +377,7 @@ describe('unpushed', () => {
     expect(git(s.dir, ['rev-parse', 'refs/stash'])).toBe(oid);
   });
 
-  it('refuses a version whose tree has an entry with an empty name, and leaves the page it would stand for alone (round 3 review, R3-11)', async () => {
+  it('refuses a version whose tree has an entry with an empty name, and leaves the page it would stand for alone', async () => {
     // Regression: no git program writes such a tree and git refuses it, but isomorphic-git reads it. `docs//x.md` was
     // left out of the checkout by the clone (index only) and then written or deleted as `docs/x.md` by a switch or a
     // pull, past the check for uncommitted changes. git's own server does not send such a tree, so what such a clone
@@ -435,7 +435,7 @@ describe('unpushed', () => {
     }
   });
 
-  it('counts what is only in this browser across every branch, and the changed files (F58 security review, S2)', async () => {
+  it('counts what is only in this browser across every branch, and the changed files', async () => {
     const s = await setup();
     expect(await s.writer.localOnly()).toEqual({ commits: 0, branches: 0, files: 0, stashes: 0 });
     await commit(s, 'one');
@@ -451,12 +451,12 @@ describe('unpushed', () => {
     expect(await s.writer.localOnly()).toMatchObject({ files: 2 });
     await s.writer.push({ branch: 'docs/a', setUpstream: true });
     expect(await s.writer.localOnly()).toEqual({ commits: 0, branches: 0, files: 2, stashes: 0 });
-    // Set aside, the changes are in no file any more but still only here (F58 review part 2).
+    // Set aside, the changes are in no file any more but still only here.
     await s.writer.stashPush('Changes set aside on main', { includeUntracked: true });
     expect(await s.writer.localOnly()).toEqual({ commits: 0, branches: 0, files: 0, stashes: 1 });
   });
 
-  it('is 0 behind the remote, and counts the whole history when no remote branch is known (F58 security review, S2)', async () => {
+  it('is 0 behind the remote, and counts the whole history when no remote branch is known', async () => {
     const s = await setup();
     const o = s.other();
     writeFiles(o, { 'docs/guides/setup.md': 'theirs\n' });
@@ -514,7 +514,7 @@ describe('branches', () => {
     expect(git(s.dir, ['fsck', '--no-dangling'])).toBe('');
   });
 
-  it('looks at a file where an entry is marked as left out, before a switch writes or removes it (review of the round 3 fixes)', async () => {
+  it('looks at a file where an entry is marked as left out, before a switch writes or removes it', async () => {
     // Regression: the check for uncommitted changes trusted the mark (skip-worktree), the write trusted the checkout
     // rule. Where the two disagree (the rule takes in a kind of file that an earlier clone left out, and the user made
     // such a file since), a switch replaced or deleted the user's file without a word. git looks at such a file too.
@@ -554,7 +554,7 @@ describe('branches', () => {
     expect(porcelain(s.dir)).toBe('');
   });
 
-  it('checks what is in the way before a switch changes anything, and replaces a folder by a file (review)', async () => {
+  it('checks what is in the way before a switch changes anything, and replaces a folder by a file', async () => {
     // A folder named like a page (`docs/old.md/`), so both shapes are inside the checkout.
     const s = await setup({ files: { 'README.md': '# Platform\n', 'docs/old.md/inner.md': 'inner\n' } });
     const o = s.other();
@@ -685,7 +685,7 @@ describe('fetch and pull', () => {
     expect(git(s.bare, ['fsck', '--strict', '--no-dangling'])).toBe('');
   });
 
-  it('replays parents before children even when a clock was wrong (review)', async () => {
+  it('replays parents before children even when a clock was wrong', async () => {
     const s = await setup();
     const o = s.other();
     writeFiles(o, { 'docs/guides/setup.md': '# Setup\n\nTheirs.\n' });
@@ -720,7 +720,7 @@ describe('fetch and pull', () => {
     await expect(s.writer.pull({ strategy: 'ff-only', override: true })).resolves.toMatchObject({ outcome: 'up-to-date' });
   });
 
-  // P10.9 of the review of the follow-up commits: the message of a pull's merge names the remote's address, and the
+  // Regression: the message of a pull's merge names the remote's address, and the
   // commit is pushed. An address with a token in it (a folder of the computer, once a pull runs there) went in whole.
   it.each(['merged', 'conflicts'] as const)("leaves the address's user name and password out of the merge message: %s", async (outcome) => {
     const s = await setup();
@@ -756,7 +756,7 @@ describe('fetch and pull', () => {
     expect(porcelain(s.dir)).toBe('');
   });
 
-  it('a merge that conflicts stops with the merge in progress, as git pull --no-rebase does (F57)', async () => {
+  it('a merge that conflicts stops with the merge in progress, as git pull --no-rebase does', async () => {
     const s = await setup();
     const o = s.other();
     writeFiles(o, { 'docs/guides/deploy.md': 'theirs\n' });
@@ -788,8 +788,7 @@ describe('fetch and pull', () => {
  * A file of the user's at a path where the index says no file is checked out: outside the checkout rule (the entry is
  * marked as left out, skip-worktree, or there is none), or inside it under a marked entry (the rule took in a kind of
  * file an earlier clone left out; a file the clone left out for its size). The status does not show such a file, so a
- * git write must not change or remove it unless it looked at it itself (P2 and P3 of the review of the follow-up
- * commits).
+ * git write must not change or remove it unless it looked at it itself.
  */
 describe('a file of the user where the index says none is checked out', () => {
   const wider = (p: RelPath) => docs(p) || p.endsWith('.ts');
@@ -816,7 +815,7 @@ describe('a file of the user where the index says none is checked out', () => {
     await s.writer.commit({ message: 'mine' });
   }
 
-  it('a merge and cancelling it leave a file outside the checkout alone, where git refuses the merge (P2)', async () => {
+  it('a merge and cancelling it leave a file outside the checkout alone, where git refuses the merge', async () => {
     // Regression: the merge's check skipped a path outside the checkout rule, and its removal did not ask the rule:
     // the user's file where the merge removes one was deleted, and cancelling deleted the one where the merge added one.
     const s = await setup();
@@ -847,44 +846,41 @@ describe('a file of the user where the index says none is checked out', () => {
     expect(gitTry(s.dir, ['fsck', '--strict']).status).toBe(0);
   });
 
-  // Reachable with today's checkout rule (P5 of the review of the follow-up commits): the clone leaves out a picture
+  // Reachable with today's checkout rule: the clone leaves out a picture
   // that alone is over the pack limit, so its entry is marked although the rule takes its path. A smaller picture the
   // user puts there under the same name is their own file.
-  it.each(['removes', 'changes'] as const)(
-    "a picture the clone left out for its size: a switch to a branch that %s it keeps the user's own (P5)",
-    async (how) => {
-      let seed = 0x2545f491;
-      const big = new Uint8Array(300_000).map(() => ((seed ^= seed << 13), (seed ^= seed >>> 17), (seed ^= seed << 5), seed & 0xff));
-      const s = await setup({ files: { 'README.md': '# Platform\n', 'docs/guides/setup.md': '# Setup\n', 'docs/big.png': big }, maxPackBytes: 100_000 });
-      expect(docs('docs/big.png' as RelPath)).toBe(true);
-      expect(git(s.dir, ['ls-files', '-t', 'docs/big.png'])).toBe('S docs/big.png');
-      const o = s.other();
-      git(o, ['switch', '-q', '-c', 'docs/other']);
-      if (how === 'removes') git(o, ['rm', '-q', 'docs/big.png']);
-      else writeFiles(o, { 'docs/big.png': 'their small picture\n' });
-      git(o, ['add', '-A']);
-      git(o, ['commit', '-qm', 'other']);
-      git(o, ['push', '-q', '-u', 'origin', 'docs/other']);
-      await s.writer.fetch();
-      writeFiles(s.dir, { 'docs/big.png': 'MY OWN picture\n' });
-      // Real git refuses the switch.
-      expect(gitTry(twin(s, 'twin-size'), ['switch', '-q', 'docs/other']).stderr).toContain('would be overwritten by checkout');
-      for (const localChanges of ['fail', 'carry'] as const)
-        await expect(s.writer.checkout('origin/docs/other', { localChanges })).rejects.toMatchObject({
-          code: 'DIRTY_WORKTREE',
-          details: { paths: ['docs/big.png'] },
-        });
-      expect(read(s.dir, 'docs/big.png')).toBe('MY OWN picture\n');
-      expect(git(s.dir, ['log', '-1', '--format=%s'])).toBe('first');
-      // Left open: the changes list does not show the file, so the refusal's "commit them or
-      // undo them" has nothing to act on; deleting or renaming the file is the way out.
-      expect(await webStatus({ fs: s.fs, dir: '/', execBit: false })).toEqual([]);
-    },
-  );
+  it.each(['removes', 'changes'] as const)("a picture the clone left out for its size: a switch to a branch that %s it keeps the user's own", async (how) => {
+    let seed = 0x2545f491;
+    const big = new Uint8Array(300_000).map(() => ((seed ^= seed << 13), (seed ^= seed >>> 17), (seed ^= seed << 5), seed & 0xff));
+    const s = await setup({ files: { 'README.md': '# Platform\n', 'docs/guides/setup.md': '# Setup\n', 'docs/big.png': big }, maxPackBytes: 100_000 });
+    expect(docs('docs/big.png' as RelPath)).toBe(true);
+    expect(git(s.dir, ['ls-files', '-t', 'docs/big.png'])).toBe('S docs/big.png');
+    const o = s.other();
+    git(o, ['switch', '-q', '-c', 'docs/other']);
+    if (how === 'removes') git(o, ['rm', '-q', 'docs/big.png']);
+    else writeFiles(o, { 'docs/big.png': 'their small picture\n' });
+    git(o, ['add', '-A']);
+    git(o, ['commit', '-qm', 'other']);
+    git(o, ['push', '-q', '-u', 'origin', 'docs/other']);
+    await s.writer.fetch();
+    writeFiles(s.dir, { 'docs/big.png': 'MY OWN picture\n' });
+    // Real git refuses the switch.
+    expect(gitTry(twin(s, 'twin-size'), ['switch', '-q', 'docs/other']).stderr).toContain('would be overwritten by checkout');
+    for (const localChanges of ['fail', 'carry'] as const)
+      await expect(s.writer.checkout('origin/docs/other', { localChanges })).rejects.toMatchObject({
+        code: 'DIRTY_WORKTREE',
+        details: { paths: ['docs/big.png'] },
+      });
+    expect(read(s.dir, 'docs/big.png')).toBe('MY OWN picture\n');
+    expect(git(s.dir, ['log', '-1', '--format=%s'])).toBe('first');
+    // Left open: the changes list does not show the file, so the refusal's "commit them or
+    // undo them" has nothing to act on; deleting or renaming the file is the way out.
+    expect(await webStatus({ fs: s.fs, dir: '/', execBit: false })).toEqual([]);
+  });
 
   // The same place with a folder of the user's in it: no file is there for the check to compare, and the removal met
   // the folder and failed with the file system's error. git refuses ("would lose untracked files in them").
-  it('a folder of the user where the clone left a picture out: a switch that removes the picture says it is in the way (P5)', async () => {
+  it('a folder of the user where the clone left a picture out: a switch that removes the picture says it is in the way', async () => {
     let seed = 0x2545f491;
     const big = new Uint8Array(300_000).map(() => ((seed ^= seed << 13), (seed ^= seed >>> 17), (seed ^= seed << 5), seed & 0xff));
     const s = await setup({ files: { 'README.md': '# Platform\n', 'docs/guides/setup.md': '# Setup\n', 'docs/big.png': big }, maxPackBytes: 100_000 });
@@ -906,7 +902,7 @@ describe('a file of the user where the index says none is checked out', () => {
     expect(git(s.dir, ['ls-files', '-t', 'docs/big.png'])).toBe('S docs/big.png');
   });
 
-  it('refuses a merge where a file outside the checkout stands where an incoming page needs a folder (P2)', async () => {
+  it('refuses a merge where a file outside the checkout stands where an incoming page needs a folder', async () => {
     // The merge removes `notes` (outside the checkout: not looked at, and no longer removed) and brings `notes/intro.md`.
     // A file of the user's named `notes` is in the way then, which is found before anything changes.
     const s = await setup({ files: { 'README.md': '# Platform\n', notes: 'plain notes\n', 'docs/guides/setup.md': '# Setup\n' } });
@@ -932,7 +928,7 @@ describe('a file of the user where the index says none is checked out', () => {
     expect(read(s.dir, 'notes/intro.md')).toBe('# Notes\n');
   });
 
-  it('refuses a merge that would change or remove a file made where an entry is marked as left out (P3)', async () => {
+  it('refuses a merge that would change or remove a file made where an entry is marked as left out', async () => {
     // The rule takes `.ts` files in now; the clone left them out, so their entries are marked. The merge writes by the
     // rule, so its check must look at the files whatever the mark says (`requireCleanFor`).
     const s = await setup();
@@ -958,7 +954,7 @@ describe('a file of the user where the index says none is checked out', () => {
     expect({ main: read(s.dir, 'src/main.ts'), b: read(s.dir, 'src/deep/a/b.ts') }).toEqual({ main: null, b: 'incoming b\n' });
   });
 
-  it('refuses to cancel a merge over a file made where the merge left a marked entry (P3)', async () => {
+  it('refuses to cancel a merge over a file made where the merge left a marked entry', async () => {
     // The merge adds `src/new.ts` outside the checkout: an entry marked as left out, no file. Then the rule takes
     // `.ts` files in (a newer app while the merge waits), and the user made a file there: cancelling would remove it
     // by the rule, so its check must look at the file whatever the mark says.
@@ -982,7 +978,7 @@ describe('a file of the user where the index says none is checked out', () => {
     expect(read(s.dir, 'docs/guides/setup.md')).toBe('# Setup\n');
   });
 
-  it('setting changes aside neither takes nor removes a file where an entry is marked as left out (P2)', async () => {
+  it('setting changes aside neither takes nor removes a file where an entry is marked as left out', async () => {
     // An entry marked as left out that HEAD does not have (set up with git here; in the app, what putting a set-aside
     // new file outside the checkout back leaves). Setting changes aside does not read the file there, and removed it.
     const s = await setup();

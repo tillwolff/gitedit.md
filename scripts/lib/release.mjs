@@ -107,7 +107,7 @@ export function publishedVersions(manifest) {
 }
 
 /** Where `pnpm test:all` records the commit it passed on (git-ignored with node_modules). */
-export const TEST_STAMP = join(root, 'node_modules/.cache/gitedit/test-all.json');
+const TEST_STAMP = join(root, 'node_modules/.cache/gitedit/test-all.json');
 
 /** Records that every test passed on `commit` with a clean working tree. */
 export async function writeTestStamp(commit) {

@@ -1,5 +1,5 @@
 /**
- * Adversarial integration tests (review pass): FR-GIT-11..15 safety and correctness against real git. Each test
+ * Adversarial integration tests: FR-GIT-11..15 safety and correctness against real git. Each test
  * names the scenario it guards; most were written to reproduce a bug before it was fixed.
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -380,7 +380,7 @@ describe('a clone of an empty repository (unborn branch with an upstream)', () =
     expect((await repo.snapshot()).upstream).toMatchObject({ name: 'origin/main', ahead: 0, behind: 0, gone: false });
   });
 
-  // P10.1 of the review of the follow-up commits: the settings of a branch can name an address in place of a remote
+  // The settings of a branch can name an address in place of a remote
   // (`git push -u <address> main` writes that). For a branch with commits git names no upstream then; for one without
   // a commit the engine read the settings itself and handed the address on, with the token in it.
   it('names no upstream when the configured remote is an address and not one of the remotes', async () => {

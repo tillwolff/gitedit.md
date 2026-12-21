@@ -6,7 +6,7 @@ import { buildDrawioSandboxCsp, buildOfficeViewerCsp, buildRenderSandboxCsp } fr
 
 /**
  * Protocol handlers as plain `(Request) => Promise<Response>` functions (no Electron import), so they are unit-tested
- * in Node; `./index.ts` registers them with `session.protocol.handle` (IMPLEMENTATION 3.1, 3.11; FR-MD-04, FR-MD-08).
+ * in Node; `./index.ts` registers them with `session.protocol.handle` (FR-MD-04, FR-MD-08).
  */
 export type ProtocolHandler = (request: Request) => Promise<Response>;
 
@@ -352,7 +352,7 @@ export function isSandboxUrl(url: string): boolean {
 
 /**
  * An image request from the app's own frames to another website (`https:`): what the "Click to load" backstop decides
- * on (B7, `remote-images.ts`). Sandbox frames never reach other websites at all ({@link isRequestAllowed}).
+ * on (`remote-images.ts`). Sandbox frames never reach other websites at all ({@link isRequestAllowed}).
  */
 export function isRemoteImageRequest(r: { url: string; frameOrigin: string; resourceType: string }): boolean {
   return !isSandboxUrl(r.frameOrigin) && r.resourceType === 'image' && r.url.startsWith('https:');

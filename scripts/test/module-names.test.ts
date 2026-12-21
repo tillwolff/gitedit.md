@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 /**
  * Module names that only differ in letter case or extension (`ReadFind.tsx` next to `readFind.ts`) resolve to the same
  * file on Windows' and macOS' case-insensitive file systems: `import './ReadFind'` then gets the `.ts` one, and the
- * build and every test that renders it break there, while Linux (CI, the cloud) passes (F49, PR 89).
+ * build and every test that renders it break there, while Linux (CI, the cloud) passes (PR 89).
  */
 
 const ROOT = join(import.meta.dirname, '..', '..');

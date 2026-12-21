@@ -3,7 +3,7 @@ import type { ToolResultContent } from '../messages';
 import { canRead, canWrite, type AccessLevel, type AiCaller, type AiScope } from '../policy';
 import { validate } from '../schema';
 import { neutralizeMarkers } from '../text';
-import { allowedTools, toolDefinition, type ToolDefinition } from './definitions';
+import { allowedTools, toolDefinition } from './definitions';
 import { DIAGRAM_LAYOUT_VALUES, type AiToolHost, type DiagramChange, type DiagramLayout, type DiagramSource, type ProblemInfo } from './host';
 import { applyFrontMatter } from './frontMatter';
 
@@ -877,9 +877,4 @@ function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-}
-
-/** The names of the tools a request may use (for the provider's tool list). */
-export function toolNames(defs: readonly ToolDefinition[]): string[] {
-  return defs.map((d) => d.name);
 }

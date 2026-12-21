@@ -63,7 +63,7 @@ const DIR_CACHE_TTL_MS = 1000;
 const DIR_CACHE_MAX = 4096;
 
 /**
- * `fs/promises` implementation of the PAL `FileSystem` (IMPLEMENTATION 2.6, desktop column; NFR-05, NFR-10):
+ * `fs/promises` implementation of the PAL `FileSystem` (NFR-05, NFR-10):
  *
  * - Byte-exact: no decoding, no newline conversion.
  * - Writes are atomic: temp file in the same folder, `fsync`, rename over the target (Windows sharing violations are

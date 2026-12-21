@@ -9,7 +9,7 @@ const SHORTCODE = /:([a-z0-9_+-]+):/g;
 
 const table = nameToEmoji as Readonly<Record<string, string>>;
 
-export function emojiFor(name: string): string | undefined {
+function emojiFor(name: string): string | undefined {
   return Object.prototype.hasOwnProperty.call(table, name) ? table[name] : undefined;
 }
 

@@ -1,3 +1,4 @@
+import { normalizeUri } from '@gitedit/markdown';
 import type { RelPath } from '@gitedit/platform';
 import type { CanonicalDocument } from '@gitedit/md-bridge';
 import type { EditorView } from 'prosemirror-view';
@@ -83,56 +84,12 @@ export function remoteImageUrl(src: string, baseURI: string, markdown: boolean):
   try {
     const url = new URL(s, baseURI);
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return 'invalid';
-    // Never the app's own origin (`@gitedit/render` `isOwnOriginImageUrl`, F58 review): a document must not reach the
+    // Never the app's own origin (`@gitedit/render` `isOwnOriginImageUrl`): a document must not reach the
     // app's files and service worker.
     return url.origin === new URL(baseURI).origin ? 'invalid' : { url: url.href };
   } catch {
     return 'invalid';
   }
-}
-
-/**
- * `micromark-util-sanitize-uri` `normalizeUri` (as `@gitedit/render` `normalizeUri`): the encoding
- * `mdast-util-to-hast` gives a Markdown image's URL in Read mode. Existing `%XX` escapes are kept.
- */
-export function normalizeUri(value: string): string {
-  const result: string[] = [];
-  let index = -1;
-  let start = 0;
-  let skip = 0;
-  while (++index < value.length) {
-    const code = value.charCodeAt(index);
-    let replace = '';
-    if (code === 37 && isAsciiAlnum(value.charCodeAt(index + 1)) && isAsciiAlnum(value.charCodeAt(index + 2))) {
-      skip = 2;
-    } else if (code < 128) {
-      if (!/[!#$&'()*+,\-./0-9:;=?@A-Z_a-z~]/.test(String.fromCharCode(code))) replace = String.fromCharCode(code);
-    } else if (code > 55_295 && code < 57_344) {
-      const next = value.charCodeAt(index + 1);
-      if (code < 56_320 && next > 56_319 && next < 57_344) {
-        replace = String.fromCharCode(code, next);
-        skip = 1;
-      } else {
-        replace = '�';
-      }
-    } else {
-      replace = String.fromCharCode(code);
-    }
-    if (replace) {
-      result.push(value.slice(start, index), encodeURIComponent(replace));
-      start = index + skip + 1;
-      replace = '';
-    }
-    if (skip) {
-      index += skip;
-      skip = 0;
-    }
-  }
-  return result.join('') + value.slice(start);
-}
-
-function isAsciiAlnum(code: number): boolean {
-  return (code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
 }
 
 /** The host shown on a click-to-load placeholder (`cdn.example`, with the port when there is one). */

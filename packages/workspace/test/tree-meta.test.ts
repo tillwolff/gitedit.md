@@ -34,7 +34,7 @@ describe('page metadata (FR-TREE-03 titles, FR-TREE-04 order, FR-TREE-14 drafts)
     expect(m('---\ntitle: [broken\n---\n# H\n').title).toBe('H');
   });
 
-  it('hands front matter to the YAML reader up to 8 KB, and reads the first lines of key: value of a longer one (R3-14)', () => {
+  it('hands front matter to the YAML reader up to 8 KB, and reads the first lines of key: value of a longer one', () => {
     // Front matter that needs the YAML reader: the title is a block scalar, and a mapping follows.
     const fm = (padding: number, first = ''): string => `${first}title: >\n  Folded\n  title\nnested:\n  x: ${'y'.repeat(padding)}\n`;
     const page = (yaml: string): string => `---\n${yaml}---\n# Heading\n`;
@@ -80,7 +80,7 @@ describe('page metadata (FR-TREE-03 titles, FR-TREE-04 order, FR-TREE-14 drafts)
     expect(findH1('# A <span>b</span> c\n')).toBe('A b c');
   });
 
-  it('shows the first 256 characters of a longer heading and … (R3-14)', () => {
+  it('shows the first 256 characters of a longer heading and …', () => {
     expect(MAX_TITLE_SOURCE).toBe(256);
     const a = (n: number) => 'a'.repeat(n);
     // 256 characters are not cut, with and without markup.
@@ -107,8 +107,8 @@ describe('page metadata (FR-TREE-03 titles, FR-TREE-04 order, FR-TREE-14 drafts)
     expect(m(`---\ntitle: ${a(300)}\n---\n`).title).toBe(a(300));
   });
 
-  it('does not count what a title never shows: a long heading with badges, a logo or a long link keeps its title (R3-14)', () => {
-    // The first headings of ordinary READMEs (review of pull request 160): what makes them long are addresses. Each
+  it('does not count what a title never shows: a long heading with badges, a logo or a long link keeps its title', () => {
+    // The first headings of ordinary READMEs: what makes them long are addresses. Each
     // was shown as Markdown source cut at 256 characters.
     const badges =
       'MyProject [![Build Status](https://github.com/org/repo/actions/workflows/ci.yml/badge.svg)](https://github.com/org/repo/actions/workflows/ci.yml) ' +
@@ -144,7 +144,7 @@ describe('page metadata (FR-TREE-03 titles, FR-TREE-04 order, FR-TREE-14 drafts)
     expect(findH1(`# Use \`[a](${address})\` ${a(10)}\n`)).toBe(`${`Use \`[a](${address}`.slice(0, 256)}…`);
     expect(findH1(`# See <https://example.org/docs> \\<b> \\[a](x) ${a(260)}\n`)).toBe(`See https://example.org/docs <b> [a](x) ${a(212)}…`);
     expect(findH1(`# Mail <docs@example.org> ${'<br>'.repeat(80)}\n`)).toBe('Mail docs@example.org');
-    // One $ opens no math: the badges behind a price are left out as before (third review of pull request 160).
+    // One $ opens no math: the badges behind a price are left out as before.
     expect(findH1(`# Price $5 [![Build](${address})](${address}) [![npm](${address})](${address}) ${a(10)}\n`)).toBe(`Price $5 ${a(10)}`);
     expect(findH1(`# [Docs](${address}) for $HOME <img src="${address}"> ${a(10)}\n`)).toBe(`Docs for $HOME ${a(10)}`);
     // A comment, and a tag with > inside a quoted value.
@@ -164,8 +164,8 @@ describe('page metadata (FR-TREE-03 titles, FR-TREE-04 order, FR-TREE-14 drafts)
     expect(findH1(`# ${a(100)} [b](c <d \`e ${a(160)}\n`)).toBe(`${a(100)} [b](c <d \`e ${a(143)}…`);
   });
 
-  it('reads the start of a long heading as the parser reads the same start of a short one (R3-14)', () => {
-    // Second review of pull request 160: what only looks like a link, a tag or a code span was taken for one in a
+  it('reads the start of a long heading as the parser reads the same start of a short one', () => {
+    // Regression: what only looks like a link, a tag or a code span was taken for one in a
     // heading of more than 256 characters. Each start here is read by the parser itself in the short heading.
     const tail = 'a'.repeat(300);
     for (const [start, title] of [
@@ -219,7 +219,7 @@ describe('page metadata (FR-TREE-03 titles, FR-TREE-04 order, FR-TREE-14 drafts)
       ['https://e.x/\\<?a?> and', 'https://e.x/\\ and'],
       ['[x https://e.x/[a](b) c](d) and', '[x https://e.x/a c](d) and'],
       ['\\https://e.x/[a](b) and', '\\https://e.x/[a](b) and'],
-      // Third review of pull request 160: in math, a tag and an address are part of the formula. From a $ on that
+      // In math, a tag and an address are part of the formula. From a $ on that
       // may open math (one with another $ behind it), the heading is kept as written; a $ in a code span, an address
       // or a tag opens none.
       ['Solving $x<y>z$ fast', 'Solving x<y>z fast'],
@@ -240,7 +240,7 @@ describe('page metadata (FR-TREE-03 titles, FR-TREE-04 order, FR-TREE-14 drafts)
     }
   });
 
-  it('reads the start of any long heading as the parser reads it in a short one (R3-14)', { timeout: 60_000 }, () => {
+  it('reads the start of any long heading as the parser reads it in a short one', { timeout: 60_000 }, () => {
     // Pieces that open, close and break links, images, tags, comments, addresses in < >, code spans and math, and
     // whole ones.
     const pieces = [
@@ -313,7 +313,7 @@ describe('page metadata (FR-TREE-03 titles, FR-TREE-04 order, FR-TREE-14 drafts)
     );
   });
 
-  it('asks the Markdown parser about the first 32 headings of markup alone, then strips markup itself (R3-14)', () => {
+  it('asks the Markdown parser about the first 32 headings of markup alone, then strips markup itself', () => {
     expect(MAX_PARSED_HEADINGS).toBe(32);
     const empty = (n: number) => '# <a>\n'.repeat(n);
     // The parser knows a comment in a heading; the tree's own expressions leave it as written.

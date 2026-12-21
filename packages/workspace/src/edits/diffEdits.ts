@@ -1,4 +1,4 @@
-import { diffToEdit, type TextEdit } from '@gitedit/text';
+import { diffToEdit, isHighSurrogate, isLowSurrogate, type TextEdit } from '@gitedit/text';
 
 /**
  * Text edits between two versions of a text where only the texts are known (a file changed by another program, a
@@ -13,9 +13,6 @@ import { diffToEdit, type TextEdit } from '@gitedit/text';
 const MAX_LINE_CHANGES = 1000;
 /** ... or beyond this much work (comparisons): keeps a diff of two large, very different texts cheap. */
 const MAX_WORK = 4_000_000;
-
-const isHigh = (c: number) => c >= 0xd800 && c <= 0xdbff;
-const isLow = (c: number) => c >= 0xdc00 && c <= 0xdfff;
 
 /**
  * The edits that turn `oldText` into `newText` (sorted, non-overlapping, relative to `oldText`, never splitting a
@@ -89,8 +86,8 @@ function narrowed(oldText: string, from: number, to: number, newText: string, nF
   let s = 0;
   while (s < len - p && oldText.charCodeAt(to - 1 - s) === newText.charCodeAt(nTo - 1 - s)) s++;
   // Never split a surrogate pair.
-  if (p > 0 && isHigh(oldText.charCodeAt(from + p - 1))) p--;
-  if (s > 0 && isLow(oldText.charCodeAt(to - s))) s--;
+  if (p > 0 && isHighSurrogate(oldText.charCodeAt(from + p - 1))) p--;
+  if (s > 0 && isLowSurrogate(oldText.charCodeAt(to - s))) s--;
   if (from + p === to - s && nFrom + p === nTo - s) return null;
   return { from: from + p, to: to - s, insert: newText.slice(nFrom + p, nTo - s) };
 }

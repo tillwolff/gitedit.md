@@ -8,7 +8,7 @@ import { VirtualRows, type RowSlot, type ScrollRequest } from './VirtualRows';
 /**
  * Source diff, git style (FR-DIFF-04: inline and side by side with word highlights; FR-DIFF-11 folds). Rows come
  * from `@gitedit/diff` `toSourceDiffRows` (hunk headers with the heading context, folds `Show 3 unchanged lines`,
- * lines with word runs). Layout: Changes.md §2.2.2, Compare.md "Source view".
+ * lines with word runs).
  *
  * Side by side pairs rows with `pairSourceForSplit` (ctx with itself, del/add runs zipped, the shorter side padded
  * with hatched fillers). Both halves are cells of one grid row, so they scroll together. Rows carry `data-nav-id`.

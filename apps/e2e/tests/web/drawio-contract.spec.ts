@@ -17,8 +17,8 @@ import {
 import { webappDir } from '@gitedit/drawio/webapp';
 
 /**
- * Contract tests of GitEdit.md with the real bundled draw.io (T12; IMPLEMENTATION 3.9 "CI gates for every draw.io
- * update"), so a draw.io pin update that breaks opening, writing or the editor's tools fails here and not for a user.
+ * Contract tests of GitEdit.md with the real bundled draw.io, so a draw.io pin update that breaks opening, writing or
+ * the editor's tools fails here and not for a user.
  * Our own `DrawioClient` (`@gitedit/drawio/dom`) drives draw.io in a same-origin harness page on dev:web, which serves
  * the pinned, pruned webapp with our entry page and shim on `/__drawio/<version>/` under the sandbox's CSP (no network):
  * 1. the embed protocol: `configure`, `init`, `load`, `autosave`, `export` in every format and page selection, `merge`,

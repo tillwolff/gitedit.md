@@ -119,7 +119,7 @@ describe('structure/code-language and structure/invalid-data-block', () => {
     expect(check(text, 'structure/invalid-data-block')).toEqual([]);
   });
 
-  it('reads a YAML example of 30,000 keys at once (R3-14)', () => {
+  it('reads a YAML example of 30,000 keys at once', () => {
     // The YAML library's check for a key written twice held every key against all keys before it: 9 s for this
     // example, on every check of its page. Measured now: 0.5 s, half of it the Markdown parser for the page.
     const text = `# T\n\n\`\`\`yaml\n${Array.from({ length: 30_000 }, (_, i) => `k${i}: 1`).join('\n')}\n\`\`\`\n`;
@@ -128,7 +128,7 @@ describe('structure/code-language and structure/invalid-data-block', () => {
     expect(performance.now() - started).toBeLessThan(3000);
   });
 
-  it('refuses a YAML example of 3,000 %TAG lines before 3,000 documents at once (R3-17)', () => {
+  it('refuses a YAML example of 3,000 %TAG lines before 3,000 documents at once', () => {
     // After a `%YAML 1.1` line the YAML library gave every document its own copy of every handle: 3.5 s and 0.6 GB
     // for this example of 49 KB, 15 s and 2.3 GB for twice as much, on every check of its page.
     const tags = Array.from({ length: 3000 }, (_, i) => `%TAG !${i.toString(36).padStart(2, '0')}! p`).join('\n');
@@ -140,7 +140,7 @@ describe('structure/code-language and structure/invalid-data-block', () => {
     expect(ps.map((p) => p.message)).toEqual(['This YAML example is not valid YAML (line 94 of the block).']);
   });
 
-  it('refuses a YAML example of 50,000 documents behind a few %TAG lines at once (R3-17)', { timeout: 120_000 }, () => {
+  it('refuses a YAML example of 50,000 documents behind a few %TAG lines at once', { timeout: 120_000 }, () => {
     // Directives of 1,021 characters, in force for every document behind them: 1.9 s and 0.5 GB for this example
     // of 196 KB before.
     const tags = Array.from({ length: 92 }, (_, i) => `%TAG !${i.toString(36).padStart(2, '0')}! p`).join('\n');
@@ -152,7 +152,7 @@ describe('structure/code-language and structure/invalid-data-block', () => {
     expect(ps.map((p) => p.message)).toEqual([`This YAML example is not valid YAML (line ${93 + 980} of the block).`]);
   });
 
-  it('counts the directives of a YAML example for every tag of its document as well (review of R3-17)', () => {
+  it('counts the directives of a YAML example for every tag of its document as well', () => {
     // The YAML library pays for the directives once for every tag, and the one reader counts what it pays although
     // an example is never turned into values: a `%TAG` line of 1,000 characters may stand before 999 tags.
     const example = (tags: number): string =>

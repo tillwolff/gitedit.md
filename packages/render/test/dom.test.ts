@@ -75,7 +75,7 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-describe('Trusted Types policy (IMPLEMENTATION 3.11)', () => {
+describe('Trusted Types policy', () => {
   it('creates the gitedit-html policy exactly once and returns plain strings without Trusted Types', () => {
     const key = Symbol.for('gitedit.render.htmlPolicy');
     const g = globalThis as unknown as Record<symbol, unknown> & { trustedTypes?: unknown };
@@ -159,7 +159,7 @@ describe('commitBlocks (keyed DOM commit, NFR-03)', () => {
     await vi.waitFor(() => expect(button.textContent).toContain('Copied'));
   });
 
-  it("opens a diagram's link as an external link, never in the app's own tab (F58 security review, part 2)", async () => {
+  it("opens a diagram's link as an external link, never in the app's own tab", async () => {
     const onNavigate = vi.fn();
     const mermaid: MermaidRenderer = {
       async render() {
@@ -369,7 +369,7 @@ describe('images from other websites (Q-28, NFR-08)', () => {
     expect(other.querySelector(`.${REMOTE_IMAGE_CLASS}`)).toBeNull();
   });
 
-  it('never loads an image written on the app’s own origin, with or without a gate (F58 review, W1)', async () => {
+  it('never loads an image written on the app’s own origin, with or without a gate', async () => {
     const res = await renderMd(
       `![Own](${location.origin}/assets/big.wasm?1) ![Upper](${location.origin.toUpperCase()}/x.png) ![Remote](https://cdn.example/logo.png)`,
     );
@@ -498,7 +498,7 @@ describe('images from other websites (Q-28, NFR-08)', () => {
         ['A', null, 'https://evil.example/a.png'],
         ['D', 'data:image/gif;base64,R0lGODlhAQABAAAAACw=', null],
         ['S', '/same-origin.png', null],
-        // An absolute URL on the app's own origin is held and never loaded (F58 review, W1).
+        // An absolute URL on the app's own origin is held and never loaded.
         ['O', null, 'http://localhost:3000/abs.png'],
         ['R', null, 'https://evil.example/raw.png'],
         ['L', 'gitedit-asset://r/worktree/l.png', null],
@@ -733,7 +733,7 @@ describe('anchors and zoom', () => {
     expect(out).not.toContain('stroke:blue');
   });
 
-  it("keeps a diagram's links from navigating the app's tab by themselves (F58 security review, part 2)", () => {
+  it("keeps a diagram's links from navigating the app's tab by themselves", () => {
     // Regression: `click A "https://example.com/phish"` in a Mermaid block replaced the GitEdit tab with that page on
     // one click (the click is retargeted out of the shadow root, so the page's link handling never saw it).
     const out = purifySvg(
@@ -743,7 +743,7 @@ describe('anchors and zoom', () => {
         '<a href="mailto:team@example.com"><text>two</text></a>',
         '<a href="other.md"><text>three</text></a><a href="#/welcome?dialog=remove-repository"><text>four</text></a>',
         '<a href="http://example.com/plain"><text>five</text></a>',
-        // An address of its own is never trusted, on a link or elsewhere (review of the fix).
+        // An address of its own is never trusted, on a link or elsewhere.
         '<a href="#x" data-ge-href="javascript:alert(1)"><text>six</text></a><g data-ge-href="https://example.com/g"/></svg>',
       ].join(''),
     );

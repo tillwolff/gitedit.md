@@ -32,7 +32,7 @@ function fakeClient(log: string[], o: { failLoad?: (xml: string) => boolean; slo
   return client;
 }
 
-describe('DrawioRenderer: the hidden render instance (FR-DIO-06, IMPLEMENTATION 3.9)', () => {
+describe('DrawioRenderer: the hidden render instance (FR-DIO-06)', () => {
   afterEach(() => vi.useRealTimers());
 
   it('boots lazily, renders the first page as SVG or PNG in the light theme, and caches by content', async () => {
@@ -166,7 +166,7 @@ describe('DrawioRenderer: the hidden render instance (FR-DIO-06, IMPLEMENTATION 
     ]);
   });
 
-  it('says when draw.io drew a PNG smaller than asked (64 megapixel canvas limit, B6)', async () => {
+  it('says when draw.io drew a PNG smaller than asked (64 megapixel canvas limit)', async () => {
     const png = (w: number, h: number) => {
       const b = new Uint8Array(33);
       b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
@@ -261,7 +261,7 @@ describe('DrawioRenderer: the hidden render instance (FR-DIO-06, IMPLEMENTATION 
         created++;
         return {
           ...fakeClient([]),
-          ai: async <T>(type: string, payload?: Readonly<Record<string, unknown>>): Promise<T> => {
+          ai: async <T>(_type: string, payload?: Readonly<Record<string, unknown>>): Promise<T> => {
             if (created === 1) throw new GitEditError('TIMEOUT', 'The diagram editor did not answer in time.', { retryable: true });
             return payload?.['xml'] as T;
           },

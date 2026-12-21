@@ -49,7 +49,7 @@ export function licenseLabel(license: string): string {
 }
 
 /** Why a word cannot be added to the personal dictionary ("Edit words…"): one word, no spaces, not there yet. */
-export type WordProblem = 'empty' | 'spaces' | 'duplicate';
+type WordProblem = 'empty' | 'spaces' | 'duplicate';
 
 /** Checks the text of "Add a word" (trimmed): `null` when it can be added. Duplicates compare exactly (Hunspell casing). */
 export function wordProblem(text: string, words: readonly string[]): WordProblem | null {
@@ -61,7 +61,7 @@ export function wordProblem(text: string, words: readonly string[]): WordProblem
 }
 
 /** The Git section's status line under the path (Settings board: "Found automatically · git 2.47.1"). */
-export type GitStatusLine =
+type GitStatusLine =
   | { readonly kind: 'in-use'; readonly label: string; readonly version: string }
   | { readonly kind: 'too-old'; readonly version: string }
   | { readonly kind: 'missing' };
@@ -97,7 +97,7 @@ export const FONT_SCALES: readonly number[] = [90, 100, 110, 125];
  * The Updates section's status line (D-35): `ok` (up to date), `busy` (checking, downloading, installing), `ready` (a
  * downloaded version waits for "Restart to update"), `warning` (the last attempt failed, or this copy cannot update).
  */
-export interface UpdateStatusLine {
+interface UpdateStatusLine {
   readonly kind: 'ok' | 'busy' | 'ready' | 'warning';
   readonly text: string;
 }

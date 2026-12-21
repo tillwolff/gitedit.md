@@ -15,12 +15,12 @@ import {
   PREVIEW_LIMITS,
   readPptx,
   readXlsx,
-  sanitizeDocumentHtml,
   sniffKind,
   toDelimited,
   type FileContent,
   type TableSheet,
 } from '../src';
+import { sanitizeDocumentHtml } from '../src/docx';
 import { sampleDocx, samplePdf, samplePptx, sampleXlsx } from '../src/testing';
 
 const enc = (s: string) => new TextEncoder().encode(s);

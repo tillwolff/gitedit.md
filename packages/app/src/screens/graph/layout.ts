@@ -20,7 +20,7 @@ export interface LayoutCommit {
   readonly parents: readonly string[];
 }
 
-export interface GraphEdge {
+interface GraphEdge {
   /** Row of the child. */
   readonly from: number;
   /** Row of the parent; `rows` (one past the last row) when the parent is not loaded. */

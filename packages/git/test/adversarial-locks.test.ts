@@ -1,5 +1,5 @@
 /**
- * Adversarial integration tests (review pass): FR-GIT-11..15 safety and correctness against real git. Each test
+ * Adversarial integration tests: FR-GIT-11..15 safety and correctness against real git. Each test
  * names the scenario it guards; most were written to reproduce a bug before it was fixed.
  */
 import { existsSync, readdirSync, rmSync } from 'node:fs';
@@ -44,7 +44,7 @@ describe('locks on every write (FR-GIT-12)', () => {
 
     writeFiles(dir, { 'moved.md': 'set aside\n' });
     const st = await repo.stashPush('aside');
-    // `stash apply` works on a copy of the index (B13): it does not wait, and only its write of the index would.
+    // `stash apply` works on a copy of the index: it does not wait, and only its write of the index would.
     const lock = holdIndexLock(dir, 300);
     await repo.stashApply!(st!.oid);
     expect(read(dir, 'moved.md')).toBe('set aside\n');

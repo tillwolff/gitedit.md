@@ -1,8 +1,8 @@
 import type { Nodes } from 'mdast';
 import type { MathForm, MathSyntaxData } from './mdast';
 
-export { githubMath, isAlphanumericCode } from './syntax';
-export { githubMathFromMarkdown, githubMathToMarkdown, transformDisplayMath, type MathForm, type MathSyntaxData } from './mdast';
+export { githubMath } from './syntax';
+export { githubMathFromMarkdown, githubMathToMarkdown, type MathForm, type MathSyntaxData } from './mdast';
 
 /** Math in any of its forms (FR-MD-05). */
 export interface MathInfo {

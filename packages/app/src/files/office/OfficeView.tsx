@@ -10,7 +10,7 @@ import { Loading, type LoadingProgress } from '../Loading';
 
 const ZOOMS = [50, 75, 100, 125, 150, 200, 300] as const;
 /** How long a frame may take before the loading state shows. */
-export const LOADING_DELAY_MS = 150;
+const LOADING_DELAY_MS = 150;
 
 /** Two versions side by side scroll together: the other side's position, and where this side reports its own. */
 export interface OfficeSync {

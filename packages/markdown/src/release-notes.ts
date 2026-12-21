@@ -14,10 +14,10 @@
  * ```
  */
 
-export const RELEASE_GROUPS = ['New', 'Improved', 'Fixed', 'Security'] as const;
-export type ReleaseGroupTitle = (typeof RELEASE_GROUPS)[number];
+const RELEASE_GROUPS = ['New', 'Improved', 'Fixed', 'Security'] as const;
+type ReleaseGroupTitle = (typeof RELEASE_GROUPS)[number];
 
-export interface ReleaseGroup {
+interface ReleaseGroup {
   readonly title: ReleaseGroupTitle;
   /** Inline Markdown, continuation lines joined with a space. */
   readonly items: readonly string[];

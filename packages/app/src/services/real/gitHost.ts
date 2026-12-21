@@ -21,7 +21,7 @@ import type {
   StashEntry,
   TagInfo,
 } from '@gitedit/git';
-import { isMarkdownPath, nodeIdForPath, type TreeSnapshot } from '@gitedit/workspace';
+import { isMarkdownPath, nodeIdForPath, type PageReader, type TreeSnapshot } from '@gitedit/workspace';
 import type { AppHostApi } from '../../workers/host';
 import type { RealContext } from './context';
 
@@ -41,9 +41,9 @@ export interface AppGitHostApi extends AppHostApi {
   repoExportZip?(repoId: RepoId, signal?: AbortSignal): Promise<{ readonly fileName: string; readonly bytes: Uint8Array }>;
   /** The web app's repo worker only: {@link repoExportZip} of a repository by its path, open or not (the start page). */
   repoExportZipAt?(absPath: string, signal?: AbortSignal): Promise<{ readonly fileName: string; readonly bytes: Uint8Array }>;
-  /** The web app's repo worker only: what exists only in this browser of the repository at `absPath` (S2). */
+  /** The web app's repo worker only: what exists only in this browser of the repository at `absPath`. */
   repoLocalOnly?(absPath: string): Promise<{ readonly commits: number; readonly branches: number; readonly files: number; readonly stashes: number }>;
-  /** The web app's repo worker only: removes the repository at `absPath` from this browser (S1). `LOCKED` while open. */
+  /** The web app's repo worker only: removes the repository at `absPath` from this browser. `LOCKED` while open. */
   repoRemove?(absPath: string): Promise<void>;
   gitOperation(repoId: RepoId): Promise<OperationState | null>;
   gitStage(repoId: RepoId, paths: readonly RelPath[]): Promise<void>;
@@ -159,10 +159,6 @@ export function docsRel(docsRoot: RelPath, path: string): string {
   return path.startsWith(`${docsRoot}/`) ? path.slice(docsRoot.length + 1) : path;
 }
 
-export function isUnder(root: RelPath, path: string): boolean {
-  return root === '' || path === root || path.startsWith(`${root}/`);
-}
-
 /** Title of a path from the page tree (pages, folder pages, assets), else derived from the file name. */
 export function treeTitle(tree: TreeSnapshot | null, path: RelPath): string | null {
   if (!tree) return null;
@@ -180,12 +176,12 @@ export function fileTitle(path: RelPath): string {
 
 /**
  * Title of a Markdown text that is not in the tree (deleted pages, other revisions): front matter title, H1, file name.
- * `@gitedit/markdown` (micromark, yaml) is loaded on first use: the main thread needs it only for these rare titles.
+ * Read by the services' parse guard (`ctx.pages`, #186): this runs on the main thread, and a page the parser
+ * would take long over, or that is beyond its limits, is named by its file name.
  */
-export async function markdownTitle(text: string, path: RelPath): Promise<string> {
+export async function markdownTitle(text: string, path: RelPath, pages: Pick<PageReader, 'read'>): Promise<string> {
   try {
-    const { extractTitle } = await import('@gitedit/markdown');
-    return extractTitle(text, basename(path)) || fileTitle(path);
+    return (await pages.read(text, path)).name || fileTitle(path);
   } catch {
     return fileTitle(path);
   }
@@ -203,15 +199,13 @@ export function ownerPageOf(tree: TreeSnapshot | null, path: RelPath): RelPath |
   return m ? `${m[1]}.md` : null;
 }
 
-export function shortSha(sha: string | null | undefined): string | null {
-  return sha ? sha.slice(0, 7) : null;
-}
+/** A remote's symbolic `HEAD` (`origin/HEAD`): not a branch of its own. */
+export const isRemoteHead = (b: BranchInfo) => b.kind === 'remote' && b.name.endsWith('/HEAD');
+
+/** A branch name without its remote (`origin/main` → `main`). */
+export const shortBranchName = (b: BranchInfo) => (b.kind === 'remote' && b.remote ? b.name.slice(b.remote.length + 1) : b.name);
 
 /** First name for remote branch rows ("Jonas"). */
 export function firstName(name: string): string {
   return name.trim().split(/\s+/)[0] ?? name;
-}
-
-export function plural(n: number, one: string, many = `${one}s`): string {
-  return `${n} ${n === 1 ? one : many}`;
 }

@@ -32,7 +32,7 @@ export interface RepEntry {
 }
 
 /** COMPOUNDRULE element: a flag with an optional `*` or `?` quantifier. */
-export interface CompoundRuleItem {
+interface CompoundRuleItem {
   readonly flag: Flag;
   readonly q: '' | '*' | '?';
 }
@@ -48,7 +48,7 @@ export interface CompoundPattern {
   readonly replacement: string | undefined;
 }
 
-export interface AffFlags {
+interface AffFlags {
   readonly forbidden: Flag | undefined;
   readonly needAffix: Flag | undefined;
   readonly onlyInCompound: Flag | undefined;
@@ -123,12 +123,27 @@ export interface AffData {
   readonly warnings: readonly string[];
 }
 
-export const DEFAULT_KEY = 'qwertyuiop|asdfghjkl|zxcvbnm';
-export const DEFAULT_BREAK: readonly string[] = ['-', '^-', '-$'];
+const DEFAULT_KEY = 'qwertyuiop|asdfghjkl|zxcvbnm';
+const DEFAULT_BREAK: readonly string[] = ['-', '^-', '-$'];
 
 const TABLES = new Set(['REP', 'MAP', 'PHONE', 'BREAK', 'ICONV', 'OCONV', 'COMPOUNDRULE', 'CHECKCOMPOUNDPATTERN', 'AF', 'AM']);
 
 /** Splits a line at spaces and tabs only (Hunspell `mystrsep`), never at other Unicode spaces. */
+/**
+ * `line` without the spaces and tabs at its ends: what `line.replace(/^[ \t]+|[ \t]+$/g, '')` gave, in one pass. That
+ * expression is tried at every position of the line, and from every blank of a run that does not reach the end it
+ * walks to the end of the run, which takes the square of the run's length (CodeQL js/polynomial-redos). Not `trim()`,
+ * which also takes no-break spaces and the other white space of Unicode that an affix file may hold as a character.
+ */
+export function trimBlanks(line: string): string {
+  const blank = (c: number): boolean => c === 0x20 || c === 0x09;
+  let from = 0;
+  let to = line.length;
+  while (from < to && blank(line.charCodeAt(from))) from++;
+  while (to > from && blank(line.charCodeAt(to - 1))) to--;
+  return from === 0 && to === line.length ? line : line.slice(from, to);
+}
+
 function fields(line: string): string[] {
   return line.split(/[ \t]+/).filter((f) => f !== '');
 }
@@ -233,7 +248,7 @@ export function parseAff(text: string): AffData {
   const lines = text.split(/\r?\n|\r/);
   if (lines.length > 0 && lines[0]!.charCodeAt(0) === 0xfeff) lines[0] = lines[0]!.slice(1);
   for (let n = 0; n < lines.length; n++) {
-    const line = lines[n]!.replace(/^[ \t]+|[ \t]+$/g, '');
+    const line = trimBlanks(lines[n]!);
     if (line === '' || line.startsWith('#')) continue;
     const t = fields(line);
     const d = t[0]!;

@@ -126,7 +126,7 @@ describe('MainApi.revealInFileManager', () => {
   );
 });
 
-describe('MainApi remote images (B7, Q-28, NFR-08)', () => {
+describe('MainApi remote images (Q-28, NFR-08)', () => {
   it('hands the setting and the loaded images to the network-level backstop, checking what the renderer sends', async () => {
     const calls: string[] = [];
     const remoteImages = {
@@ -372,8 +372,6 @@ describe('MainApi windows: one window per repository (FR-REPO-12)', () => {
     // Another worktree of the open repository replaces it in this window.
     expect(await api1.openRepositoryWindow('/repos/a-feature', { replace: true })).toEqual({ where: 'this-window' });
     expect(reg.roots.get(one)).toBe('/repos/a-feature');
-    await api1.newWindow();
-    expect(reg.did.at(-1)).toBe('create -');
     // The launch path goes to the renderer once.
     expect(await api1.consumeLaunchPath()).toBe('/launch/repo');
     expect(await api1.consumeLaunchPath()).toBeNull();
@@ -385,7 +383,7 @@ describe('MainApi windows: one window per repository (FR-REPO-12)', () => {
     app.addRecentDocument = (p: string) => void osRecent.push(p);
     const reg = registry();
     const touched: string[] = [];
-    const recent = { touch: async (r: string, t: string) => void touched.push(`${r} ${t}`), list: async () => [], remove: async () => {} };
+    const recent = { touch: async (r: string, t: string) => void touched.push(`${r} ${t}`), list: async () => [] };
     const folders = { isTrusted: (p: string) => p === '/repos/trusted' };
     const { win, did } = fakeWindow();
     const api = createMainApi(win, { windows: reg.windows, recent, folders } as unknown as MainApiDeps);
@@ -422,16 +420,7 @@ describe('MainApi windows: one window per repository (FR-REPO-12)', () => {
   });
 });
 
-describe('MainApi app info, updates and accounts (D-35, FR-REPO-03, FR-AI-29)', () => {
-  it('reports the app and system it runs on', async () => {
-    const { app } = await electronMock();
-    app.getVersion = () => '1.2.3';
-    app.getLocale = () => 'de-DE';
-    const info = await createMainApi(fakeWindow().win, { dev: true } as MainApiDeps).getAppInfo();
-    expect(info).toMatchObject({ name: 'GitEdit.md', version: '1.2.3', locale: 'de-DE', dev: true, arch: process.arch, node: process.versions.node });
-    expect(info.os).toBe(process.platform === 'win32' ? 'win' : process.platform === 'darwin' ? 'mac' : 'linux');
-  });
-
+describe('MainApi updates and accounts (D-35, FR-REPO-03, FR-AI-29)', () => {
   it('turns automatic updates on or off only with true or false', async () => {
     const calls: unknown[] = [];
     const updates = {

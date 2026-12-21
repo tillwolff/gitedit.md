@@ -1,5 +1,4 @@
 import { basename, compileGlobs, globBudget, validateFileName, WINDOWS_MAX_PATH, type NameProblem, type RelPath } from '@gitedit/platform';
-import type { GitStatusLetter } from '@gitedit/git';
 import type { OrderMode, ResolvedConfig } from '../config';
 import type { EditRequest } from '../edits';
 import type {
@@ -19,7 +18,7 @@ import { isHiddenAgentFile } from './agents';
 import { labelCollator, ROOT_NODE_ID } from './constants';
 
 /**
- * The pure tree builder (REQUIREMENTS §3 folder page rules, FR-TREE-01/03/04/10/11/14/15). Given the listed files,
+ * The pure tree builder (FR-TREE-01/03/04/10/11/14/15). Given the listed files,
  * cached page metadata, the config and `.order` contents it produces an immutable snapshot. With
  * `options.previous`, unchanged nodes keep their identity (structural sharing), and an unchanged tree returns the
  * previous snapshot itself.
@@ -180,7 +179,7 @@ export function buildTreeImpl(
     const name = isRoot ? (docsRoot === '' ? '' : basename(docsRoot)) : basename(d.path);
     const warnings: TreeWarning[] = [];
 
-    // Folder page resolution: case-insensitive, configured order, first match wins (REQUIREMENTS §3).
+    // Folder page resolution: case-insensitive, configured order, first match wins.
     const md = inAssetFolder ? [] : d.files.filter((f) => isMarkdownPath(f.path));
     const candidates = md
       .map((file) => ({ file, rank: pageRank.get(basename(file.path).toLowerCase()) ?? -1 }))
@@ -259,7 +258,7 @@ export function buildTreeImpl(
     // Structural warnings between siblings (FR-TREE-15).
     const byLower = new Map<string, Built[]>();
     for (const k of kids) {
-      // Always checked case-insensitively: clones travel between operating systems (IMPLEMENTATION 3.8).
+      // Always checked case-insensitively: clones travel between operating systems.
       const key = k.node.name.toLowerCase();
       const list = byLower.get(key);
       if (list) list.push(k);
@@ -320,7 +319,7 @@ export function buildTreeImpl(
     const byTitle = sortChildren(finalKids, effective, 'title', orderList, warnings);
     const byName = sortChildren(finalKids, effective, 'filename', orderList, null);
 
-    // Status aggregation (FR-TREE-10): pages vs assets, assets do not bubble while hidden (design PageTree §4).
+    // Status aggregation (FR-TREE-10): pages vs assets, assets do not bubble while hidden.
     let pages = false;
     let assets = false;
     for (const k of finalKids) {
@@ -441,7 +440,7 @@ export function diffTreesImpl(prev: TreeSnapshot, next: TreeSnapshot): TreePatch
 export function createFileFilter(config: ResolvedConfig): (path: RelPath) => boolean {
   const root = config.space.root;
   // `include` and `exclude` are the repository's text: they are matched in bounded time by `@gitedit/platform`'s own
-  // matcher (R3-8), never by a regular expression made of them, and the patterns of both lists together have a limit
+  // matcher, never by a regular expression made of them, and the patterns of both lists together have a limit
   // (`globBudget`; the config's diagnostics say which pattern is the first one over it).
   const budget = globBudget();
   const include = compileGlobs(config.repo.include, budget).matches;
@@ -647,9 +646,4 @@ function agentFilesEqual(a: TreeSnapshot['agentFiles'], b: TreeSnapshot['agentFi
 
 function changesEqual(a: TreeChangeSummary | undefined, b: TreeChangeSummary | undefined): boolean {
   return a?.changeCount === b?.changeCount && a?.pageCount === b?.pageCount;
-}
-
-/** Status letter of a file in the snapshot, if it has a node. */
-export function statusOfNode(snapshot: TreeSnapshot, id: TreeNodeId): GitStatusLetter | null {
-  return snapshot.nodes.get(id)?.status ?? null;
 }

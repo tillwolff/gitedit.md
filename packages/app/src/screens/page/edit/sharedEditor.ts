@@ -56,7 +56,7 @@ type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 type ApplyOptions = NonNullable<Parameters<CanonicalDocument['apply']>[1]>;
 
 /** A fix the editor's problem card asked to apply, held back for the Checks service (see the module doc). */
-export interface HeldFix {
+interface HeldFix {
   readonly edits: readonly TextEdit[];
   readonly options: ApplyOptions;
   /** The canonical text the edits apply to. */
@@ -80,17 +80,17 @@ interface Internal extends Mutable<SharedEditor> {
 const editors = new WeakMap<PageEditSession, Internal>();
 
 /** The user event of fixes (`ProblemsController.applyFix`, and fixes the service applies through `incoming`). */
-export const FIX_USER_EVENT = 'input.fix';
+const FIX_USER_EVENT = 'input.fix';
 
 /** The user event of AI edits (FR-AI-22): their own undo step, never joined with the user's typing (md-bridge history). */
-export const AI_USER_EVENT = 'input.ai';
+const AI_USER_EVENT = 'input.ai';
 
 /**
  * git's conflict regions for the editor (FR-GIT-03, FR-GIT-07): the regions Read shows, found by the same finder (the
  * checks' `scanConflicts` with the page's marker length, and lone or unclosed marker lines while git reports the file as
  * conflicted) and kept by render's `shownConflicts`, so each becomes one atomic block in Edit.
  */
-export function conflictOptions(markers: NonNullable<PageEditSession['conflictMarkers']>): ConflictOptions {
+function conflictOptions(markers: NonNullable<PageEditSession['conflictMarkers']>): ConflictOptions {
   const o = { conflicted: markers.conflicted };
   return {
     markerSize: markers.size ?? GIT_MARKER_SIZE,
@@ -264,6 +264,10 @@ export function applyHeldFix(shared: SharedEditor, held: HeldFix): boolean {
  */
 function applyIncoming(e: Internal, ev: Parameters<Parameters<PageEditSession['incoming']['subscribe']>[0]>[0]): void {
   if (ev.text === e.doc.text) return;
+  // #186: the session found the new text too complex for the Markdown parser (a pull brought it) and says so
+  // before it hands it over: the visual editor would parse it on this thread at once, Source does not parse it. The
+  // page screen then keeps the editor in Source.
+  if (e.session.state.get().tooComplex && e.controller && e.controller.mode !== 'source') e.controller.setMode('source');
   const userEvent = ev.reason === 'fix' ? FIX_USER_EVENT : ev.reason === 'ai' ? AI_USER_EVENT : ev.reason;
   if (!applyIncomingFix(e, ev.edits, ev.text, ev.addToHistory, userEvent)) e.doc.reload(ev.text, { addToHistory: ev.addToHistory });
 }

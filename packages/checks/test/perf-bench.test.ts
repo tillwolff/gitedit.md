@@ -78,11 +78,11 @@ describe('checkPage performance', () => {
 });
 
 /**
- * The checks while typing (F31, FR-CHECK-23, D-57): the open page is checked again with `LIVE_RULES` after each pause in typing,
+ * The checks while typing (FR-CHECK-23, D-57): the open page is checked again with `LIVE_RULES` after each pause in typing,
  * in the checks worker. Real English (US) dictionary, the repository's own documentation as the page. The first check
  * of a page fills the engine's verdict cache; after that each check sees one changed word.
  */
-describe('checks while typing performance (F31, D-57)', () => {
+describe('checks while typing performance (D-57)', () => {
   // Two long English documents of the repository, together about 100 KB.
   const source = ['../../../docs/security/web-review-brief.md', '../../../apps/desktop/README.md']
     .map((path) => readFileSync(new URL(path, import.meta.url), 'utf8').replace(/\r\n?/g, '\n'))

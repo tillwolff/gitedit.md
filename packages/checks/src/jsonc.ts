@@ -23,7 +23,7 @@ export interface JsonNode {
   readonly items?: readonly JsonNode[];
 }
 
-export interface JsonParseResult {
+interface JsonParseResult {
   readonly root: JsonNode | null;
   /** First syntax error (the parser stops there). */
   readonly error: { readonly message: string; readonly offset: number } | null;

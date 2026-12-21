@@ -227,7 +227,7 @@ Suggestions (half of the quality corpus each; Node 24): en-US quick median 1.1-1
 quick median < 15 ms, de-DE full median < 120 ms, p95 < 250 ms). The first n-gram run of a speller builds its root
 index (de-DE with the case index: about 60 ms) and its `PartIndex` (the entries sorted once). Misspelled
 compounds of 20+ letters took up to about 90 ms on that laptop; the length bound and the base-aware compound filter
-(B11) halved them: on a Linux cloud container about 2x slower than the laptop, quick suggestions for six 23-31 letter
+halved them: on a Linux cloud container about 2x slower than the laptop, quick suggestions for six 23-31 letter
 compounds went from 130-195 ms to 60-95 ms, the de-DE quick max of the corpus from 133 to 65 ms and the full p95 from
 123 to 68 ms (`test/bench.test.ts` asserts < 50 ms for the six, with the usual slack). Typical words pay a little for
 it: the de-DE quick median of the corpus rose by about 1.5 ms (16 -> 17.5 ms in the container), en-US by about 0.5 ms.

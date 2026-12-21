@@ -17,7 +17,7 @@ import { scanConflicts } from '@gitedit/checks';
 import type { MarkdownWorkerApi, PageDiffData } from './api';
 
 /**
- * The markdown worker (IMPLEMENTATION 2.3, 3.5, 3.6): `@gitedit/render`'s page renderer with its per-block cache
+ * The markdown worker: `@gitedit/render`'s page renderer with its per-block cache
  * (Read mode, the Source split preview, time travel), the rendered + source diff engine of `@gitedit/diff`, and the
  * converted previews of files that are not pages (`@gitedit/preview`, D-40), highlighted by the pages' Shiki.
  *

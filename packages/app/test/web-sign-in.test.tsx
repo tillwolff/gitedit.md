@@ -10,7 +10,7 @@ import { RELAY_DOCS_URL, WebSignInDialog } from '../src/web/WebSignInDialog';
 import { gitHubAppAccessNotice, signInHostOf, WebOpenRepoDialog } from '../src/web/WebOpenRepoDialog';
 
 /**
- * Sign in to your git host on the web (WebSignIn board, F56, D-60), on the mock services as the web app: GitHub by
+ * Sign in to your git host on the web (WebSignIn board, D-60), on the mock services as the web app: GitHub by
  * code with "Stay signed in on this browser", tokens for the other hosts, Other server, and Open repository asking
  * for a sign-in when a repository is private.
  */

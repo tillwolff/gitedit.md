@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from 'react';
 import { findAnchorTarget } from '@gitedit/render/dom';
 
 /**
- * Scroll-spy for the outline (FR-MD-10, Main.md §2.5) and the Read-mode scroll position (FR-EDIT-01).
+ * Scroll-spy for the outline (FR-MD-10) and the Read-mode scroll position (FR-EDIT-01).
  *
  * The active heading is the last outline heading whose top has passed a line a little below the top of the scroller
  * (`min(120px, 25%)`); before the first heading the first item is active (the board marks "Pipeline" at the top of
@@ -11,7 +11,7 @@ import { findAnchorTarget } from '@gitedit/render/dom';
  * Clicking an outline link pins that item until the user scrolls by hand (wheel, touch, pointer, keys), so a
  * jump near the end of the page keeps the clicked item marked.
  */
-export interface SpyItem {
+interface SpyItem {
   readonly id: string;
   /** Canonical offset of the heading (outline `from`). */
   readonly from: number;

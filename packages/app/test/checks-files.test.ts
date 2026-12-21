@@ -85,7 +85,7 @@ describe('checksFilesView', () => {
     ]);
   });
 
-  it('a file of more than a megabyte is one problem, and is not read for settings or words (R3-9)', () => {
+  it('a file of more than a megabyte is one problem, and is not read for settings or words', () => {
     const line = `${'w'.repeat(15)}\n`;
     const atLimit = line.repeat(MAX_CHECKS_FILE_BYTES / line.length);
     expect(atLimit.length).toBe(MAX_CHECKS_FILE_BYTES);
@@ -116,7 +116,7 @@ describe('checksFilesView', () => {
     });
   });
 
-  // P11 of the review of the round 3 fixes: the checks worker counts the file as it is stored. A word list saved with
+  // Regression: the checks worker counts the file as it is stored. A word list saved with
   // CRLF or as UTF-16 is larger there than its text is as UTF-8, and Settings showed the words of a file the checks
   // did not use.
   it('goes by the size the file has as it is stored, when that is known', () => {
@@ -136,13 +136,13 @@ describe('checksFilesView', () => {
     ]);
   });
 
-  it('gives the rules whose problems stop a commit (commit.block; F32, D-55)', () => {
+  it('gives the rules whose problems stop a commit (commit.block, D-55)', () => {
     expect(checksFilesView(text('{ "commit": { "block": ["safety"] } }'), missing).config.commitBlock).toEqual(['safety']);
     expect(checksFilesView(text('{ "version": 1 }'), missing).config.commitBlock).toEqual([]);
     expect(checksFilesView(missing, missing).config.commitBlock).toEqual([]);
   });
 
-  it('the Settings switch "Stop commits with a possible secret" adds or removes only the safety rules (F32, D-55)', () => {
+  it('the Settings switch "Stop commits with a possible secret" adds or removes only the safety rules (D-55)', () => {
     expect(blocksSecrets(['safety'])).toBe(true);
     expect(blocksSecrets(['safety/secret'])).toBe(true);
     expect(blocksSecrets(['safety/conflict-marker', 'link'])).toBe(false);

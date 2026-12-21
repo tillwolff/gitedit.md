@@ -21,7 +21,7 @@ export type DiagramRequest =
       readonly draft?: string;
       readonly xml?: string;
       readonly base?: string;
-      /** "Open again": the page the user chose for the image (F22, D-54) when the editor closed; `null`: none chosen. */
+      /** "Open again": the page the user chose for the image (D-54) when the editor closed; `null`: none chosen. */
       readonly imagePageId?: string | null;
     }
   | {
@@ -70,7 +70,7 @@ export interface UnsavedDiagram {
   /** The version `xml` was made from (what the editor last loaded or wrote; `null`: a new diagram). */
   readonly base: string | null;
   readonly imagePage?: number;
-  /** The page chosen for the image (F22, D-54; `null`: none), written into the file with it. Image formats only. */
+  /** The page chosen for the image (D-54; `null`: none), written into the file with it. Image formats only. */
   readonly imagePageId?: string | null;
   readonly code: ErrorCode;
   /** Why it is not written, in the app's words. */
@@ -296,7 +296,7 @@ export function flushUnsavedDiagram(services: AppServices, id: string): Promise<
  * "Open again": the editor on the diagram as it was shown; it writes it at once (and shows why when that fails), or,
  * when the file changed since, combines both or asks which to keep (D-38).
  */
-export function openUnsavedDiagram(id: string, services: AppServices): void {
+function openUnsavedDiagram(id: string, services: AppServices): void {
   const kept = useDiagramStore.getState().unsaved.find((u) => u.id === id);
   if (!kept || kept.repoId !== repoOf(services)) return;
   dropUnsavedDiagram(id);

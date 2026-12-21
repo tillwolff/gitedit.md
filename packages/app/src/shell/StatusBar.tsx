@@ -1,11 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { isAbortError } from '@gitedit/platform';
 import { Icon, Spinner, withHint } from '@gitedit/ui';
-import { useObservable, useServices } from '../services/context';
+import { useNow, useObservable, useServices } from '../services/context';
 import { describeError } from '../services/errors';
 import { agoLabel, syncLabel } from '../services/format';
-import type { AppServices, GitStateView } from '../services/types';
+import type { GitStateView } from '../services/types';
 import { navigate, setOverlay, useLocation } from '../router';
 import { useUiStore } from '../store';
 import { MergeStatusEntry } from '../screens/merge/MergeStatusEntry';
@@ -20,7 +20,7 @@ import { McpStatusEntry } from '../ai/mcp';
 import { UpdateStatusEntry } from './UpdateEntry';
 
 /**
- * The status bar (StatusBar.md; FR-GIT-03, FR-GIT-04, FR-GIT-13, FR-EDIT-15, FR-EDIT-16, FR-GIT-09). 28 px, the
+ * The status bar (FR-GIT-03, FR-GIT-04, FR-GIT-13, FR-EDIT-15, FR-EDIT-16, FR-GIT-09). 28 px, the
  * contextual entry point for branch operations (there is no navigation rail):
  *
  * branch trigger (opens the Branch menu upward, `overlay=branch-menu`) · sync `↑n ↓n` (pull then push) · "Fetched …" ·
@@ -49,9 +49,8 @@ export function StatusBar() {
   const cursor = useUiStore((s) => s.cursor);
   const saveState = useUiStore((s) => s.saveState);
   const fileInfo = useUiStore((s) => s.fileInfo);
-  const tick = useTicker(30_000);
   const [syncError, setSyncError] = useState<{ title: string; message: string } | null>(null);
-  const now = currentTime(services, tick);
+  const now = useNow(services);
   const save = route.screen === 'history' ? 'readonly' : saveState;
   // A file that is not a page (the File screen, the diagram viewer; D-40) is shown read-only: no save state, line
   // endings, encoding or "Markdown", which would be the page shown before.
@@ -245,7 +244,7 @@ function KeptDraftsButton() {
 }
 
 /**
- * Exactly one save state (StatusBar.md §2 "Save state", D-36): every edit is written to the working tree as it is made,
+ * Exactly one save state (D-36): every edit is written to the working tree as it is made,
  * so the page is "Saved to working tree" unless a write failed ("Not saved", the page says why) or a slow disk keeps
  * the last change from it for longer than a write should take ("Saving…", as in the diagram editor; a write that keeps
  * up never shows it). "Saving…" shows while the user types: its spinner stands still, so nothing animates on screen and
@@ -282,7 +281,7 @@ export function SaveIndicator({ state }: { readonly state: 'saved' | 'saving' | 
 }
 
 /**
- * `Branch docs/deploy-guide. Open branch menu` (StatusBar.md §6); detached HEAD names the commit, but not while a pull
+ * `Branch docs/deploy-guide. Open branch menu`; detached HEAD names the commit, but not while a pull
  * or rebase is stopped: the user is still on the branch being rebased.
  */
 export function branchAriaLabel(git: Pick<GitStateView, 'branch' | 'headShortSha' | 'operation'>): string {
@@ -293,20 +292,4 @@ export function branchAriaLabel(git: Pick<GitStateView, 'branch' | 'headShortSha
 /** `2 commits to push, 0 to pull. Sync now` (singular for 1). */
 export function syncAriaLabel(ahead: number, behind: number): string {
   return `${ahead} commit${ahead === 1 ? '' : 's'} to push, ${behind} to pull. Sync now`;
-}
-
-/** Re-renders every `ms` so relative times ("Fetched 4 min ago") stay current. */
-function useTicker(ms: number): number {
-  const [tick, setTick] = useState(0);
-  useEffect(() => {
-    const id = setInterval(() => setTick((t) => t + 1), ms);
-    return () => clearInterval(id);
-  }, [ms]);
-  return tick;
-}
-
-/** Reads the service clock; `tick` makes the dependency explicit for the React Compiler. */
-function currentTime(services: AppServices, tick: number): Date {
-  void tick;
-  return services.app.info.now();
 }

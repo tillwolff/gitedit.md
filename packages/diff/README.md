@@ -10,8 +10,8 @@ merge-conflict model with resolutions and undo (D-10). **Status: implemented and
 | --- | --- |
 | `.` (`src/types.ts`) | All data types: `PageDiff`, `DiffNode`, `ChangeKind`, `BlockRef`, `InlineToken`, `InlineDetail` / `LineDetail` / `TableDetail` / `VisualDetail`, `PropertyRow`, `SourceDiffModel` (hunks + every line), `RenderedDiffBlock`, `DiffRun`, `SourceDiffRow`, split rows |
 | `.` (`src/engine.ts`) | `computePageDiff(oldSide, newSide, o)` (parsed sides by OID), `diffMarkdown(oldText, newText, o)` (parses first), `computeSourceDiff(oldText, newText, o)` |
-| `.` (`src/view.ts`) | `toRenderedDiffBlocks` (folds unchanged runs), `expandRenderedFold`, `toSourceDiffRows` (hunks + folds), `expandSourceFold`, `sourceChangeIds`, `linkChanges` (rendered change → source row), `pairRenderedForSplit`, `pairSourceForSplit`, `runsForSide`, `parseWordDiff` / `formatWordDiff`, `srRunText` |
-| `.` (`src/merge.ts`) | `buildMergeDocument` (from index stages 1/2/3; `refine: 'words'` merges conflicts word by word for an open page that changed on disk), `mergeTexts` (that combining as text, `null` when words still conflict; D-37), `buildMergeDocumentFromMarkers` (working tree with `<<<<<<<`), `hasConflictMarkers`, `applyResolutions`, `diffConflictRegion` (Mine/Theirs pane blocks), `toggleResolution`, `isTicked`, `resolutionSummary`, `mergeCounts`, `initialEditText`, `UndoStack`, `MergeResolver` (the Merge board's state machine) |
+| `.` (`src/view.ts`) | `toRenderedDiffBlocks` (folds unchanged runs), `expandRenderedFold`, `toSourceDiffRows` (hunks + folds), `expandSourceFold`, `sourceChangeIds`, `linkChanges` (rendered change → source row), `pairRenderedForSplit`, `pairSourceForSplit`, `runsForSide`, `parseWordDiff`, `srRunText` |
+| `.` (`src/merge.ts`) | `buildMergeDocument` (from index stages 1/2/3; `refine: 'words'` merges conflicts word by word for an open page that changed on disk), `mergeTexts` (that combining as text, `null` when words still conflict; D-37), `buildMergeDocumentFromMarkers` (working tree with `<<<<<<<`), `applyResolutions`, `UndoStack` (snapshot undo/redo for the Merge board) |
 | `./codemirror` | `createSourceDiffView` (`MergeView` side by side, `unifiedMergeView` inline, word highlights, collapse unchanged, chunk navigation), `whitespaceInsensitiveDiff` (`DiffConfig.override`) |
 
 The mock services (`packages/app/src/services/mock/data/diffs.ts`) produce the same view-model shapes. Shapes were only
@@ -23,7 +23,7 @@ extended (optional fields), never renamed.
 git's heuristics, change compaction without the indent heuristic, edit script). Source hunks therefore equal
 `git diff --no-indent-heuristic` (tested against git on generated files and the board fixtures).
 
-**Rendered diff** (IMPLEMENTATION 3.6): block tree per side (leaves vs containers; `hash` = kind + attributes +
+**Rendered diff**: block tree per side (leaves vs containers; `hash` = kind + attributes +
 exact source, containers hash their children so renumbered lists match; `normHash` whitespace-normalized) →
 alignment (common prefix/suffix, patience anchors + LIS, Myers between anchors, Dice pairing θ = 0.5 with
 word-bigram Dice, cell-multiset Dice for tables, token Dice for code/math/Mermaid, unique equal keys → moves) →
@@ -48,7 +48,7 @@ first paragraph and folds the rest: "1 unchanged code block"), longer runs fold.
 = `git merge-file`, `diff3` style like git. Unresolved results keep git markers, so the fixture's working tree is
 reproduced byte for byte, in the length of the file's `conflict-marker-size` too (`MergeInput.markerSize` /
 `MarkerInput.markerSize`, as `git merge-file --marker-size`; a length above `MAX_MARKER_SIZE` counts as seven). `granularity: 'blocks'` widens regions to whole list items / blocks / tables and joins
-regions that meet (default `lines` keeps git's regions and counts). Renumbering follows Merge.md.
+regions that meet (default `lines` keeps git's regions and counts).
 
 ## Layering
 
@@ -62,10 +62,9 @@ regions that meet (default `lines` keeps git's regions and counts). Renumbering 
 
 FR-DIFF-03 (page data for both scopes), FR-DIFF-04 (source side-by-side and inline, word highlights),
 FR-DIFF-05, FR-DIFF-06 (rendered side-by-side and inline), FR-DIFF-07 (tables per cell, code per line),
-FR-DIFF-08 (Mermaid and math before/after + source), FR-DIFF-09 (image data; component deferred), FR-DIFF-10 (front
+FR-DIFF-08 (Mermaid and math before/after + source), FR-DIFF-09 (image data), FR-DIFF-10 (front
 matter table), FR-DIFF-11 (next/previous, counts, collapse, ignore whitespace), FR-GIT-07 (conflict resolution
-model), NFR-04 (benchmark), NFR-11 (screen-reader labels on blocks and runs). Design: design-specs/Changes.md,
-Compare.md, Merge.md, MergeStart.md.
+model), NFR-04 (benchmark), NFR-11 (screen-reader labels on blocks and runs).
 
 ## What is done
 
@@ -74,7 +73,7 @@ Compare.md, Merge.md, MergeStart.md.
       whitespace = `git diff -w`)
 - [x] `computePageDiff` (alignment, moves, inline/table/code/visual details, front matter, stats, change groups)
 - [x] `toRenderedDiffBlocks`, `toSourceDiffRows`, `linkChanges`
-- [x] `buildMergeDocument`, `buildMergeDocumentFromMarkers`, `applyResolutions`, renumbering, `MergeResolver`
+- [x] `buildMergeDocument`, `buildMergeDocumentFromMarkers`, `applyResolutions`, renumbering, `UndoStack`
 - [x] Open regions written in the file's `conflict-marker-size` (`markerSize` on both inputs; FR-GIT-07)
 - [x] `mergeTexts` and `refine: 'words'` (D-37): an open page's edits and a change on disk are combined word by word;
       only lines with a word conflict stay regions (fast-check: `mergeTexts` and the merge document always agree)

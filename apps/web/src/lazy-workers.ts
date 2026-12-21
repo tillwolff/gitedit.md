@@ -5,14 +5,14 @@ import type { EventMap, RemoteApi, Rpc } from '@gitedit/rpc';
 type AnyRpc = Rpc<any, any, any>;
 
 /** What {@link deferWorkers}' `start` returns: the workers' connections and when they have their host ports. */
-export interface StartedWorkers<W extends Record<string, AnyRpc>> {
+interface StartedWorkers<W extends Record<string, AnyRpc>> {
   readonly workers: W;
   /** Resolves once the workers that need the repo worker have their ports (`attachHost`). */
   readonly ready: Promise<void>;
 }
 
 /** {@link deferWorkers}' result. */
-export interface DeferredWorkers<W extends Record<string, AnyRpc>> {
+interface DeferredWorkers<W extends Record<string, AnyRpc>> {
   /** Stand-ins for the workers' connections, to hand to the services; the first use of any of them starts them all. */
   readonly workers: W;
   /** Starts the workers now (once); resolves when they have their host ports. */
@@ -22,7 +22,7 @@ export interface DeferredWorkers<W extends Record<string, AnyRpc>> {
 }
 
 /**
- * The web app's workspace, markdown and checks workers, started on first use instead of with the page (F58, the
+ * The web app's workspace, markdown and checks workers, started on first use instead of with the page (the
  * first-load budget): the start page (WebStart, WebOpenRepo, WebSignIn) never calls them, so a first visit downloads
  * and runs only the repo worker. Opening a repository is their first use (`workspace.open`), and from then on they
  * run as before.

@@ -1,3 +1,4 @@
+import { isHighSurrogate, isLowSurrogate } from '@gitedit/text';
 import type { Atom } from './model';
 
 /**
@@ -11,9 +12,6 @@ import type { Atom } from './model';
  * exactly the atoms the projection made before it joined them.
  */
 
-const isHigh = (c: number): boolean => c >= 0xd800 && c <= 0xdbff;
-const isLow = (c: number): boolean => c >= 0xdc00 && c <= 0xdfff;
-
 /** A plain character atom: its bytes are exactly its text (a single character or a run). */
 export function isPlainChar(a: Atom): boolean {
   return a.k === 'char' && a.text.length > 0 && a.src.to - a.src.from === a.text.length;
@@ -21,16 +19,16 @@ export function isPlainChar(a: Atom): boolean {
 
 /** A run of more than one character (a surrogate pair alone is one character). */
 export function isRun(a: Atom): boolean {
-  return isPlainChar(a) && a.text.length > 1 && !(a.text.length === 2 && isHigh(a.text.charCodeAt(0)));
+  return isPlainChar(a) && a.text.length > 1 && !(a.text.length === 2 && isHighSurrogate(a.text.charCodeAt(0)));
 }
 
 /** Text a run may hold: no line break, every surrogate in a pair. */
 export function runnable(t: string): boolean {
   for (let i = 0; i < t.length; i++) {
     const c = t.charCodeAt(i);
-    if (c === 10 || c === 13 || isLow(c)) return false;
-    if (isHigh(c)) {
-      if (i + 1 >= t.length || !isLow(t.charCodeAt(i + 1))) return false;
+    if (c === 10 || c === 13 || isLowSurrogate(c)) return false;
+    if (isHighSurrogate(c)) {
+      if (i + 1 >= t.length || !isLowSurrogate(t.charCodeAt(i + 1))) return false;
       i++;
     }
   }
@@ -41,7 +39,7 @@ export function runnable(t: string): boolean {
 export function runBoundary(a: Atom, at: number): boolean {
   const k = at - a.src.from;
   if (k <= 0 || k >= a.text.length) return true;
-  return !(isHigh(a.text.charCodeAt(k - 1)) && isLow(a.text.charCodeAt(k)));
+  return !(isHighSurrogate(a.text.charCodeAt(k - 1)) && isLowSurrogate(a.text.charCodeAt(k)));
 }
 
 /** The part `[from, to)` (offsets in the run's coordinates) of a plain character atom. */
@@ -119,7 +117,7 @@ export function expandRuns(atoms: readonly Atom[]): readonly Atom[] {
     }
     const t = a.text;
     for (let k = 0; k < t.length;) {
-      const n = isHigh(t.charCodeAt(k)) && k + 1 < t.length ? 2 : 1;
+      const n = isHighSurrogate(t.charCodeAt(k)) && k + 1 < t.length ? 2 : 1;
       const ch = n === 1 ? t[k]! : t.slice(k, k + 2);
       const from = a.src.from + k;
       out.push({ k: 'char', kind: 'char', text: ch, marks: a.marks, src: { from, to: from + n }, units: n, key: ch });

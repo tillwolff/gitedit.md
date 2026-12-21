@@ -49,6 +49,24 @@ describe('diagram XML for AI (FR-AI-26)', () => {
     expect(() => applyCellOperations(MODEL, [{ op: 'add', id: 'a', cell: '<mxCell/>' }])).toThrow(/exists already/);
   });
 
+  it('reads label text with one pass of entity decoding (CodeQL js/double-escaping, js/incomplete-multi-character-sanitization)', () => {
+    const esc = (v: string) => v.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+    const labels = [
+      '<b>API</b><br>gateway&nbsp;&amp; cache',
+      'a &amp;lt;script&amp;gt; b',
+      '<scr<b>ipt>x</b>',
+      'x <br/> y <i z',
+      '1 &lt; 2 &amp;&amp; 3 &gt; 2',
+    ];
+    const cells = labels.map((label, i) => `<mxCell id="c${i}" value="${esc(label)}" vertex="1" parent="1"/>`).join('');
+    const model = `<mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>${cells}</root></mxGraphModel>`;
+    expect(
+      modelCells(model)
+        .slice(2)
+        .map((c) => c.label),
+    ).toEqual(['API gateway & cache', 'a &lt;script&gt; b', 'ipt>x', 'x y <i z', '1 < 2 && 3 > 2']);
+  });
+
   it('repairs common mistakes', () => {
     const r = repairDiagramXml(
       'Here you go:\n```xml\n<mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="1"/><mxCell id="x" value="a < b & c" vertex="1" parent="1"><mxGeometry width="1" height="1" as="geometry"/></mxCell></root></mxGraphModel>\n```',
@@ -109,7 +127,7 @@ describe('diagram XML for AI (FR-AI-26)', () => {
           cells
             .map(
               (c) =>
-                `<mxCell id="${c.id}" value="${c.value.replace('<', '&lt;')}" vertex="1" parent="1"><mxGeometry x="${c.x}" width="10" height="10" as="geometry"/></mxCell>`,
+                `<mxCell id="${c.id}" value="${c.value.replaceAll('<', '&lt;')}" vertex="1" parent="1"><mxGeometry x="${c.x}" width="10" height="10" as="geometry"/></mxCell>`,
             )
             .join('') +
           '</root></mxGraphModel>',

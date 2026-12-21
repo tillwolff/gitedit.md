@@ -1,6 +1,5 @@
 /**
- * The GitEdit askpass bridge (FR-REPO-03 SSH/credential-helper part, IMPLEMENTATION 3.7 "Credentials", "SSH and
- * signing").
+ * The GitEdit askpass bridge (FR-REPO-03 SSH/credential-helper part).
  *
  * How it fits together:
  * 1. git always runs its own credential helper chain first (GCM, osxkeychain, libsecret, `credential.helper`).
@@ -53,6 +52,59 @@ function splitUrl(url: string): { protocol: string; host: string; username?: str
   return { protocol: m[1]!.toLowerCase(), host: m[3]!.toLowerCase(), ...(m[2] ? { username: decodeURIComponent(m[2]) } : {}) };
 }
 
+const PASSPHRASE = 'Enter passphrase for ';
+const FINGERPRINT = ' key fingerprint is ';
+const isSpace = (c: string) => /\s/.test(c);
+const isLineBreak = (c: string) => c === '\n' || c === '\r' || c === '\u2028' || c === '\u2029';
+
+/**
+ * OpenSSH's `Enter passphrase for key '/home/u/.ssh/id_ed25519': ` → the key path. Same result as
+ * `/Enter passphrase for (?:key )?'?([^':]+?)'?:\s*$/` (group 1), as a linear scan: that regex rescans the rest of
+ * the prompt from every `Enter passphrase for ` (#196, CodeQL js/polynomial-redos).
+ */
+function passphraseKeyPath(prompt: string): string | null {
+  // The only `:` is the final one, followed by whitespace only; an optional `'` sits right before it.
+  const colon = prompt.lastIndexOf(':');
+  if (colon === -1 || !/^\s*$/.test(prompt.slice(colon + 1))) return null;
+  const end = prompt[colon - 1] === "'" ? colon - 1 : colon;
+  // The path holds no `'` or `:`, so it starts after the last one before `end`.
+  const stop = Math.max(prompt.lastIndexOf("'", end - 1), prompt.lastIndexOf(':', end - 1));
+  if (stop + 1 >= end) return null;
+  if (stop !== -1 && prompt[stop] === "'") {
+    // An opening quote directly after the prefix (and optional `key `); otherwise a later prefix may still match.
+    const before = prompt.slice(0, stop);
+    if (before.endsWith(PASSPHRASE) || before.endsWith(`${PASSPHRASE}key `)) return prompt.slice(stop + 1, end);
+  }
+  const at = prompt.indexOf(PASSPHRASE, stop + 1);
+  if (at === -1 || at + PASSPHRASE.length >= end) return null;
+  const path = prompt.slice(at + PASSPHRASE.length, end);
+  return path.startsWith('key ') && path.length > 4 ? path.slice(4) : path;
+}
+
+/**
+ * `ED25519 key fingerprint is SHA256:abc.` → key type and fingerprint. Same result as
+ * `/(\S+) key fingerprint is (\S+?)\.?\s*$/m` (groups 1 and 2), as a linear scan: that regex rescans every run of
+ * non-space characters (#196, CodeQL js/polynomial-redos).
+ */
+function hostKeyFingerprint(prompt: string): { keyType: string; fingerprint: string } | null {
+  for (let at = prompt.indexOf(FINGERPRINT); at !== -1; at = prompt.indexOf(FINGERPRINT, at + 1)) {
+    let typeStart = at;
+    while (typeStart > 0 && !isSpace(prompt[typeStart - 1]!)) typeStart--;
+    if (typeStart === at) continue;
+    const fpStart = at + FINGERPRINT.length;
+    let fpEnd = fpStart;
+    while (fpEnd < prompt.length && !isSpace(prompt[fpEnd]!)) fpEnd++;
+    if (fpEnd === fpStart) continue;
+    // `\s*$` (multiline): only whitespace up to a line break or the end.
+    let k = fpEnd;
+    while (k < prompt.length && isSpace(prompt[k]!) && !isLineBreak(prompt[k]!)) k++;
+    if (k < prompt.length && !isLineBreak(prompt[k]!)) continue;
+    const token = prompt.slice(fpStart, fpEnd);
+    return { keyType: prompt.slice(typeStart, at), fingerprint: token.length > 1 && token.endsWith('.') ? token.slice(0, -1) : token };
+  }
+  return null;
+}
+
 /** Classifies a git / OpenSSH askpass prompt. */
 export function parseAskpassPrompt(prompt: string): AskpassRequest {
   let m = /^Username for '([^']+)':\s*$/.exec(prompt);
@@ -65,12 +117,12 @@ export function parseAskpassPrompt(prompt: string): AskpassRequest {
     const u = splitUrl(m[1]!);
     return { kind: 'password', url: m[1]!, protocol: u.protocol, host: u.host, ...(u.username ? { username: u.username } : {}), prompt };
   }
-  m = /Enter passphrase for (?:key )?'?([^':]+?)'?:\s*$/.exec(prompt);
-  if (m) return { kind: 'passphrase', keyPath: m[1]!, prompt };
+  const keyPath = passphraseKeyPath(prompt);
+  if (keyPath !== null) return { kind: 'passphrase', keyPath, prompt };
   if (/authenticity of host/i.test(prompt) || /continue connecting/i.test(prompt)) {
     const host = /authenticity of host '([^' (]+)/i.exec(prompt)?.[1] ?? '';
-    const fp = /(\S+) key fingerprint is (\S+?)\.?\s*$/m.exec(prompt);
-    return { kind: 'host-key', host, ...(fp ? { keyType: fp[1]!, fingerprint: fp[2]! } : {}), prompt };
+    const fp = hostKeyFingerprint(prompt);
+    return { kind: 'host-key', host, ...fp, prompt };
   }
   m = /^([^@\s]+)@([^']+)'s password:\s*$/.exec(prompt);
   if (m) return { kind: 'ssh-password', user: m[1]!, host: m[2]!, prompt };

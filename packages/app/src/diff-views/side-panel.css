@@ -1,4 +1,4 @@
-/* Side panel shell of Changes and Compare (Changes.md §2.1, Compare.md §2.1). Prefix `ge-dsp`. */
+/* Side panel shell of Changes and Compare. Prefix `ge-dsp`. */
 
 .ge-dsp {
   height: 100%;
@@ -34,6 +34,7 @@
   flex-grow: 1;
   min-height: 0;
   overflow-y: auto;
+  scrollbar-gutter: stable;
 }
 .ge-dsp__group-heading {
   margin: 0;

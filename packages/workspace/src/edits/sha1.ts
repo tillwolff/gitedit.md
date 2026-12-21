@@ -11,7 +11,7 @@ export function gitBlobOidSync(bytes: Uint8Array): string {
   return sha1Hex(buf);
 }
 
-export function sha1Hex(data: Uint8Array): string {
+function sha1Hex(data: Uint8Array): string {
   const ml = data.length;
   const withPad = ((ml + 9 + 63) >> 6) << 6;
   const m = new Uint8Array(withPad);

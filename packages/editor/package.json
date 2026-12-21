@@ -14,12 +14,10 @@
     "e2e": "pnpm --filter @gitedit/e2e exec playwright test -c ../../packages/editor/e2e/playwright.config.ts"
   },
   "dependencies": {
-    "@codemirror/autocomplete": "^6.20.3",
     "@codemirror/commands": "^6.11.1",
     "@codemirror/lang-markdown": "^6.5.2",
     "@codemirror/language": "^6.12.4",
     "@codemirror/language-data": "^6.5.2",
-    "@codemirror/lint": "^6.9.7",
     "@codemirror/search": "^6.7.2",
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.43.13",
@@ -36,7 +34,6 @@
     "prosemirror-commands": "^1.7.2",
     "prosemirror-dropcursor": "^1.8.4",
     "prosemirror-gapcursor": "^1.4.1",
-    "prosemirror-history": "^1.5.1",
     "prosemirror-inputrules": "^1.5.1",
     "prosemirror-keymap": "^1.2.3",
     "prosemirror-model": "^1.25.12",
@@ -44,8 +41,7 @@
     "prosemirror-state": "^1.4.4",
     "prosemirror-tables": "^1.8.5",
     "prosemirror-transform": "^1.12.2",
-    "prosemirror-view": "^1.42.6",
-    "rehype-parse": "^9.0.1"
+    "prosemirror-view": "^1.42.6"
   },
   "devDependencies": {
     "@gitedit/checks": "workspace:*"

@@ -48,7 +48,7 @@ const TEST_CA = readFileSync(fileURLToPath(new URL('../relay/test/fixtures/tls/c
 
 /**
  * The browsers the suite runs in: Chromium, Firefox and WebKit (Safari's engine), the computer browsers the web app
- * supports (NFR-09, the web plan). `GITEDIT_WEBAPP_BROWSERS=chromium` (a comma-separated list) runs fewer, for a machine
+ * supports (NFR-09). `GITEDIT_WEBAPP_BROWSERS=chromium` (a comma-separated list) runs fewer, for a machine
  * without the others (`pnpm --filter @gitedit/e2e exec playwright install chromium firefox webkit` installs all three).
  */
 const ALL_BROWSERS: readonly BrowserName[] = ['chromium', 'firefox', 'webkit'];
@@ -65,7 +65,7 @@ const BROWSERS = (process.env['GITEDIT_WEBAPP_BROWSERS'] ?? ALL_BROWSERS.join(',
  * The web app's smoke test (`pnpm e2e:webapp`): builds apps/web into `out/webapp` and serves it with `vite preview`,
  * which sends nginx.conf's security headers (CSP with Trusted Types) and answers every path with the app, as the Docker
  * image does. Every run builds afresh on a free port (`reuseExistingServer: false`); `GITEDIT_WEBAPP_TEST_PORT` sets the
- * port. Every test runs in Chromium, Firefox and WebKit (F58), each a project of its own. The sandbox origin is built for
+ * port. Every test runs in Chromium, Firefox and WebKit, each a project of its own. The sandbox origin is built for
  * the app's origin and served next to it by apps/web-sandbox's `serve.mjs`, which sends that image's headers
  * (`VITE_SANDBOX_ORIGIN`).
  *
@@ -84,7 +84,7 @@ export default defineConfig({
   reporter: [['list']],
   outputDir: 'test-results/webapp',
   use: { baseURL: `http://127.0.0.1:${PORT}`, trace: 'retain-on-failure', viewport: { width: 1440, height: 1000 } },
-  // The local folder mode needs Chromium's folder picker (F59); smoke.spec.ts checks that the others do not offer it.
+  // The local folder mode needs Chromium's folder picker; smoke.spec.ts checks that the others do not offer it.
   projects: BROWSERS.map((browserName) => ({
     name: browserName,
     use: { browserName },

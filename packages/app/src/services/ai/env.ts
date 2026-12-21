@@ -31,7 +31,7 @@ export interface AiEnvironment {
   readonly onError: (err: unknown) => void;
 }
 
-export interface AiKeyValueStore {
+interface AiKeyValueStore {
   get<T>(key: string): Promise<T | undefined>;
   set(key: string, value: unknown): Promise<void>;
   delete(key: string): Promise<void>;
@@ -135,7 +135,7 @@ export interface AiPageLink {
 }
 
 /** File access the tools need beyond the services (FR-AI-17, FR-AI-20). Paths are repository-relative. */
-export interface AiRepoFiles {
+interface AiRepoFiles {
   /** The page's outgoing links (in its current text) and the pages linking to it (link index). */
   pageLinks(path: RepoPath, text: string): Promise<{ readonly links: readonly AiPageLink[]; readonly backlinks: readonly RepoPath[] }>;
   /** Pages that use an asset (images, links). */

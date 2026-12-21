@@ -75,7 +75,7 @@ import { codexStartFailure, createCodexRpc, type ChildProcessLike, type CodexRpc
  * `RuntimeSessionConfig.maxTokens` has no counterpart in Codex (ChatGPT plans take no output limit); the turn ends
  * when the model is done.
  */
-export interface CodexAdapterOptions {
+interface CodexAdapterOptions {
   readonly installer: RuntimeInstaller;
   /** `<userData>/ai/codex`: Codex's home (`CODEX_HOME`). Created when missing. */
   readonly home: string;
@@ -107,7 +107,7 @@ const QUIET_MS = 30;
  * Codex features switched off (`--disable`): its shell, file, image, browser and computer tools, sub-agents (their
  * tools would otherwise wait behind a `tool_search` tool), apps, plugins, skills, memories, hooks.
  */
-export const CODEX_DISABLED_FEATURES: readonly string[] = [
+const CODEX_DISABLED_FEATURES: readonly string[] = [
   'shell_tool',
   'unified_exec',
   'view_image',
@@ -131,7 +131,7 @@ export const CODEX_DISABLED_FEATURES: readonly string[] = [
  * namespace exposed directly to code-mode models and no sub-agent tools; no analytics or feedback uploads. Where the
  * login is kept depends on the platform ({@link codexCredentialsStore}).
  */
-export const CODEX_CONFIG: readonly string[] = [
+const CODEX_CONFIG: readonly string[] = [
   'features.goals=false',
   'tools.experimental_request_user_input.enabled=false',
   'web_search="disabled"',

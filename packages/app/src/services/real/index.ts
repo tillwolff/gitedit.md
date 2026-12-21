@@ -15,8 +15,25 @@ import { createFileService } from './files';
 import { createAiService } from '../ai/service';
 import { createRealAiEnvironment } from './ai';
 
+export interface RealServicesComposition {
+  readonly services: AppServices;
+  readonly ctx: RealContext;
+  readonly pages: PagesModule;
+  readonly repositories: RepositoryModule;
+  readonly git: GitModule;
+  /**
+   * The shell restarted its host process after a crash (NFR-05). `host` is the new main-thread connection, not in
+   * use yet: the repositories this window has open are opened on it first (same ids), so no call reaches the new host
+   * for a repository it does not know. `attach` then puts the new connections in use (main thread and workers; the
+   * workspace's watchers watch again and rescan). Last, the git state is read again and page writes that failed while
+   * the host was gone are written.
+   */
+  reconnectHost(o: { readonly host: Pick<AppHostClient, 'remote'>; attach(): Promise<void> }): Promise<void>;
+}
+
 /**
- * `@gitedit/app/services/real` — the production AppServices (IMPLEMENTATION 2.3, 2.6, 4). Composes:
+ * `@gitedit/app/services/real` — the production AppServices plus the internals shells and tests need (the context, the
+ * git core). Composes:
  * - the workspace worker (`@gitedit/workspace` + `@gitedit/search` over host ports) → tree, config, structural
  *   edits, page I/O, drafts, quick open, link resolution;
  * - the markdown worker (`@gitedit/render`, `@gitedit/diff`) → page views, previews, time travel, diffs;
@@ -29,27 +46,6 @@ import { createRealAiEnvironment } from './ai';
  * - checks (`checks.ts`, D-33): runs in the checks worker; problems follow open editors and the files, fixes go
  *   through the edit sessions or one undoable workspace edit.
  */
-export function createRealServices(deps: RealServicesDeps, overrides: RealServicesOverrides = {}): AppServices {
-  return composeRealServices(deps, overrides).services;
-}
-
-export interface RealServicesComposition {
-  readonly services: AppServices;
-  readonly ctx: RealContext;
-  readonly pages: PagesModule;
-  readonly repositories: RepositoryModule;
-  readonly git: GitModule;
-  /**
-   * B3 (NFR-05): the shell restarted its host process after a crash. `host` is the new main-thread connection, not in
-   * use yet: the repositories this window has open are opened on it first (same ids), so no call reaches the new host
-   * for a repository it does not know. `attach` then puts the new connections in use (main thread and workers; the
-   * workspace's watchers watch again and rescan). Last, the git state is read again and page writes that failed while
-   * the host was gone are written.
-   */
-  reconnectHost(o: { readonly host: Pick<AppHostClient, 'remote'>; attach(): Promise<void> }): Promise<void>;
-}
-
-/** {@link createRealServices} plus its internals (tests and shells that need the context or the git core). */
 export function composeRealServices(deps: RealServicesDeps, overrides: RealServicesOverrides = {}): RealServicesComposition {
   const ctx = createRealContext(deps);
   const app = createAppInfoService(ctx);
@@ -70,7 +66,7 @@ export function composeRealServices(deps: RealServicesDeps, overrides: RealServi
       return workspace.apply(plan.id);
     },
     async downloadImage(page, url, o = {}) {
-      // F15: the host fetches the image (public websites only); it is stored like a picked file (asset strategy, undo).
+      // The host fetches the image (public websites only); it is stored like a picked file (asset strategy, undo).
       await ctx.ready();
       const image = await ctx.host.remote.downloadImage(url, o.signal);
       if (o.signal?.aborted) throw new GitEditError('CANCELLED', 'The download was cancelled.');

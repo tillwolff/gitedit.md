@@ -6,7 +6,7 @@ import { createHostAppDataStore, createHostFileSystem, createHostRepo, createHos
 
 /**
  * The renderer-side PAL proxies over a fake host connection: what they send, how they page, cancel, filter events and
- * recover after a host restart (B3). `apps/desktop/test/proxies.test.ts` runs them over the real host core.
+ * recover after a host restart. `apps/desktop/test/proxies.test.ts` runs them over the real host core.
  */
 
 type Handler = (...args: never[]) => unknown;
@@ -206,7 +206,7 @@ describe('host Watcher proxy', () => {
     expect(f.listening('fs-events')).toBe(0);
   });
 
-  it('watches again after the host restarted and reports an overflow, so the workspace rescans (B3)', async () => {
+  it('watches again after the host restarted and reports an overflow, so the workspace rescans', async () => {
     let n = 0;
     const f = fakeHost({ watchStart: (() => ({ watchId: `w${++n}` })) as Handler });
     const got: WatchEvent[][] = [];

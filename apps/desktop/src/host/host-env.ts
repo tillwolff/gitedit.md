@@ -1,6 +1,6 @@
 /**
  * What main hands the host utilityProcess when it starts it (its environment, the test hooks) and the messages the
- * host sends main on its parent port (IMPLEMENTATION 2.3; NFR-05, D-36 slow-disk audit). Owner: desktop. Node-free and
+ * host sends main on its parent port (NFR-05, D-36 slow-disk audit). Owner: desktop. Node-free and
  * Electron-free: main and the host both import it, and `test/host-slow-disk.test.ts` checks what a packaged build
  * keeps.
  */

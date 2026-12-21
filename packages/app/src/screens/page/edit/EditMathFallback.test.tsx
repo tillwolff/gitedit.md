@@ -6,13 +6,13 @@ import { PageScreen } from '../PageScreen';
 import { createPageEditorHost, onMathFallback, whenMathLoaded } from './editorHost';
 import { activePageEditor } from './sharedEditor';
 
-/** Formulas KaTeX rejects in the editor (F26, FR-EDIT-08): MathJax renders them in the background, as in Read. */
+/** Formulas KaTeX rejects in the editor (FR-EDIT-08): MathJax renders them in the background, as in Read. */
 
 const PAGE = 'docs/architecture/backend.md';
 
 afterEach(() => cleanup());
 
-describe('MathJax fallback in the editor (F26)', { timeout: 30_000 }, () => {
+describe('MathJax fallback in the editor', { timeout: 30_000 }, () => {
   it('shows MathJax pictures of formulas KaTeX rejects once they are ready, and KaTeX for the rest', async () => {
     const services = createMockServices({ startWithRepository: true });
     services.mock.simulateExternalChange(PAGE, '# Backend\n\nBoxed $\\bbox[2px]{x}$ and $x^2$, bad $\\frac{1}{$.\n\n$$\n\\cancelto{0}{x}\n$$\n');

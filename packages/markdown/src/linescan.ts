@@ -1,11 +1,11 @@
 /**
- * Scans of one line that stand where a regular expression took the square of the line's length (R3-14). The front
- * matter scanner and the title scanner read the start of every page of a repository, which is text somebody else
- * may have written: one value of 64,000 spaces between two letters took 3 s with `/[ \t]+$/`, because from every
- * position inside the run the expression walks to the end of the run and fails there.
+ * Scans of one line in linear time where a regular expression takes the square of the line's length (`/[ \t]+$/`
+ * walks from every position inside a run of blanks to its end and fails there). The front matter scanner and the
+ * title scanner read the start of every page of a repository, which is text somebody else may have written.
  *
- * Internal to this package (not exported from its index); each function gives what its expression gave for every
- * input, which `test/linescan.test.ts` holds against the expressions themselves.
+ * Each function gives what its expression gave for every input, which `test/linescan.test.ts` holds against the
+ * expressions themselves. `closesFence` is exported from the index for the editor's projection (`@gitedit/md-bridge`),
+ * which tests the closing fence of a code block the same way; `trimEndBlank` stays internal.
  */
 
 const SPACE = 0x20;

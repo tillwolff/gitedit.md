@@ -14,7 +14,7 @@ import { WebSignInDialog } from './WebSignInDialog';
 import '../screens/welcome/welcome.css';
 import './web.css';
 
-/** The start page's promise (WebStart board; the web plan asks for exactly these words). */
+/** The start page's promise (WebStart board). */
 export const WEB_PRIVACY_TEXT =
   "GitEdit doesn't store or have access to your files. Your git actions are encrypted, so we can't read any data that goes through our servers.";
 
@@ -27,7 +27,7 @@ export const WEB_PRIVACY_TEXT =
  *   private repository), it goes back there with the address kept, and once signed in opens the repository.
  * - Open local folder… (Experimental; only where the browser can open folders of the computer, `web.localFolders`: Chrome
  *   and Edge): the browser's folder picker, then the folder opens in place, to edit and commit there (the local folder
- *   mode, F59, D-61).
+ *   mode, D-61).
  * - The privacy promise with "How this works".
  * - Repositories in this browser (git host, branch, last opened), filterable; on a first visit the demo instead. Under
  *   them where work lives (in Safari: that it clears the site's data after 7 days without a visit), and a warning when

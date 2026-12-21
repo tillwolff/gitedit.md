@@ -41,7 +41,7 @@ describe('config', () => {
   });
 });
 
-describe('flattenTree (PageTree.md §4 row sets)', () => {
+describe('flattenTree (row sets)', () => {
   it('default: titles, assets hidden, no filter - 13 rows', () => {
     expect(fmt(base)).toEqual([
       '. [home] Platform docs',

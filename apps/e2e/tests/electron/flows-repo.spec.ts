@@ -127,7 +127,7 @@ test('Read: Mermaid renders in the gitedit-render:// sandbox, math with KaTeX (M
   await expect(ready.first().locator('svg').first()).toBeVisible();
   await expect(win.locator('figure.ge-mermaid--error .ge-mermaid__error')).toHaveText(/Line \d+: Unexpected end of diagram\./);
   expect(await win.locator('.ge-markdown .katex').count()).toBeGreaterThanOrEqual(3);
-  // A formula KaTeX rejects renders with MathJax (F26) under the production CSP: an SVG, no error.
+  // A formula KaTeX rejects renders with MathJax under the production CSP: an SVG, no error.
   const mathjax = win.locator('.ge-markdown .ge-math--inline .ge-mathjax svg');
   await expect(mathjax).toBeVisible();
   expect(await mathjax.evaluate((svg) => svg.querySelectorAll('path').length)).toBeGreaterThan(0);

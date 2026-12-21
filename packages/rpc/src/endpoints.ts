@@ -9,7 +9,6 @@
  * | DOM `Worker` / `DedicatedWorkerGlobalScope` (`self`) | {@link fromWorker} | ArrayBuffer, MessagePort, ...  |
  * | Node `worker_threads` `MessagePort` / `parentPort` (EventEmitter API) | {@link fromNodePort} | ArrayBuffer, MessagePort |
  * | Electron `MessagePortMain`                | {@link fromElectronPort}   | MessagePortMain only (buffers are copied) |
- * | Electron utilityProcess `process.parentPort` | {@link fromElectronParentPort} | MessagePortMain only        |
  */
 export interface RpcEndpoint {
   post(data: unknown, transfer: readonly unknown[]): void;
@@ -48,13 +47,6 @@ export interface ElectronPortLike {
   off(event: 'message', listener: (event: { data: unknown }) => void): unknown;
   start(): void;
   close(): void;
-}
-
-/** Electron utilityProcess `process.parentPort`. */
-export interface ElectronParentPortLike {
-  postMessage(message: unknown, transfer?: unknown[]): void;
-  on(event: 'message', listener: (event: { data: unknown; ports?: unknown[] }) => void): unknown;
-  off(event: 'message', listener: (event: { data: unknown; ports?: unknown[] }) => void): unknown;
 }
 
 export function fromMessagePort(port: DomPortLike): RpcEndpoint {
@@ -127,27 +119,6 @@ export function fromElectronPort(port: ElectronPortLike, isPortMain: (v: unknown
       port.on('close', listener);
     },
     close: () => port.close(),
-  };
-}
-
-export function fromElectronParentPort(parentPort: ElectronParentPortLike, isPortMain: (v: unknown) => boolean = looksLikePortMain): RpcEndpoint {
-  const map = new Map<(d: unknown) => void, (e: { data: unknown }) => void>();
-  return {
-    post: (data, transfer) => {
-      const ports = transfer.filter(isPortMain);
-      if (ports.length) parentPort.postMessage(data, ports);
-      else parentPort.postMessage(data);
-    },
-    on(listener) {
-      const wrapped = (e: { data: unknown }) => listener(e.data);
-      map.set(listener, wrapped);
-      parentPort.on('message', wrapped);
-    },
-    off(listener) {
-      const wrapped = map.get(listener);
-      if (wrapped) parentPort.off('message', wrapped);
-      map.delete(listener);
-    },
   };
 }
 

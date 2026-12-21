@@ -10,7 +10,7 @@ import { conflictsUnstable, fragmentNodes, parseDocument, parseFragment } from '
 import { Index, phantomRecord, projectTopLevel, Record, recordFromProjected } from './records';
 
 /**
- * Text → ProseMirror (IMPLEMENTATION 3.4 step 3): re-parse a block window around each changed range, rebuild only
+ * Text → ProseMirror: re-parse a block window around each changed range, rebuild only
  * those top-level nodes (unchanged neighbours keep their node identity), grow the window while its boundary
  * blocks parse differently (fences, lazy continuation, setext underlines), and fall back to a full parse when a
  * link or footnote definition changed (references elsewhere may change meaning).
@@ -27,7 +27,7 @@ export interface ProjState {
   readonly defs: Defs;
 }
 
-export interface ReprojectResult {
+interface ReprojectResult {
   readonly state: ProjState;
   /** New records (nodes whose identity changed). */
   readonly changed: readonly Record[];

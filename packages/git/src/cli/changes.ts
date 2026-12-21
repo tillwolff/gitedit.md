@@ -3,7 +3,7 @@ import type { GitDirEvent, RepoChange, RepoChangeKind, RepoLocation } from '../t
 import { fnv1a, hostKey } from './util';
 
 /**
- * Repository change detection (FR-GIT-13, FR-GIT-14, IMPLEMENTATION 3.7 "Turning file events into a change").
+ * Repository change detection (FR-GIT-13, FR-GIT-14).
  * The file watching itself belongs to the host (`@gitedit/platform-node`); this module holds the logic:
  * {@link classifyGitDirEvents} (pure) and {@link RepoChangeTracker} (debounce, own-operation buffering, fingerprint
  * comparison).
@@ -66,7 +66,7 @@ export interface GitDirEventSummary {
 }
 
 /**
- * Pure classification of a watcher batch (IMPLEMENTATION 3.7): newly created `*.lock` files are ignored (another tool
+ * Pure classification of a watcher batch: newly created `*.lock` files are ignored (another tool
  * started writing; its result arrives as later events), a disappearing lock is a retry signal and a `locks` change,
  * `objects/` and `logs/` are ignored.
  */

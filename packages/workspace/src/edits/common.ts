@@ -1,17 +1,18 @@
-import { GitEditError, basename, dirname, extname, type RelPath } from '@gitedit/platform';
-import { editFrontMatter, parse, parseFrontMatter, slugify } from '@gitedit/markdown';
+import { GitEditError, basename, dirname, extname, WINDOWS_DEVICE_NAME, type RelPath } from '@gitedit/platform';
+import { editFrontMatter, locateFrontMatter, parseFrontMatter, slugify, type Range } from '@gitedit/markdown';
 import { DEFAULT_ENCODING, diffToEdit, encode, type FileEncoding, type TextEdit } from '@gitedit/text';
 import type { TitleSource } from '../config';
 import { parseOrderFile, type TreeNode } from '../tree';
 import { fillTemplate } from './templates';
-import { MAX_GENERATED_STEM, WINDOWS_DEVICE_NAME } from '../assets/template';
+import { MAX_GENERATED_STEM } from '../assets/template';
 import { orderEntryName, orderFileText, reorderEntries } from './order';
-import { assertValidName, isUnderPath, joinPath, type EditBuilder, type PlanState } from './plan';
+import { isMarkdownFile, isUnder } from '../core/paths';
+import { assertValidName, joinPath, type EditBuilder, type PlanState } from './plan';
 
 /** Helpers shared by the page planners: titles, names, new page content, order-file maintenance. */
 
 /** Escapes text for use as inline Markdown (headings, link text). */
-export function escapeInline(text: string): string {
+function escapeInline(text: string): string {
   let s = text.replace(/[\\`*_[\]<]/g, (c) => `\\${c}`);
   if (s.endsWith('#')) s = `${s.slice(0, -1)}\\#`;
   return s;
@@ -26,10 +27,6 @@ export function slugFileStem(title: string): string {
   return WINDOWS_DEVICE_NAME.test(s) ? `${s}-page` : s;
 }
 
-export function stemOf(name: string): string {
-  return name.replace(/\.(md|markdown)$/i, '');
-}
-
 export function markdownExt(path: RelPath): string {
   return /\.markdown$/i.test(path) ? extname(path) : '.md';
 }
@@ -37,8 +34,10 @@ export function markdownExt(path: RelPath): string {
 /**
  * Edits that set the page title (FR-TREE-03, Q-14): front matter `title` when the title comes from there, else the
  * first H1, else a new H1 after the front matter. `null` when the title is the file name (`titleSource: filename`).
+ * `heading` gives the content of the page's first top-level H1 (`PageStructure.title`, read only when needed: the
+ * page reader may refuse the page).
  */
-export function titleEdits(text: string, newTitle: string, titleSource: TitleSource): TextEdit[] | null {
+export async function titleEdits(text: string, newTitle: string, titleSource: TitleSource, heading: () => Promise<Range | null>): Promise<TextEdit[] | null> {
   if (titleSource === 'filename') return null;
   if (titleSource === 'frontmatter-h1-filename') {
     const fm = parseFrontMatter(text);
@@ -48,17 +47,9 @@ export function titleEdits(text: string, newTitle: string, titleSource: TitleSou
       if (r) return [...r.edits];
     }
   }
-  const doc = parse(text, { rawSyntax: 'none' });
-  for (const node of doc.mdast.children) {
-    if (node.type !== 'heading' || node.depth !== 1 || node.children.length === 0) continue;
-    const first = node.children[0]!;
-    const last = node.children[node.children.length - 1]!;
-    const from = first.position?.start.offset;
-    const to = last.position?.end.offset;
-    if (from === undefined || to === undefined) continue;
-    return [{ from, to, insert: escapeInline(newTitle) }];
-  }
-  let at = doc.frontMatter ? doc.frontMatter.range.to : 0;
+  const h1 = await heading();
+  if (h1) return [{ from: h1.from, to: h1.to, insert: escapeInline(newTitle) }];
+  let at = locateFrontMatter(text)?.range.to ?? 0;
   if (at > 0 && text[at] === '\n') at++;
   const rest = text.slice(at);
   return [{ from: at, to: at, insert: `# ${escapeInline(newTitle)}\n${rest.trim() === '' ? '' : '\n'}` }];
@@ -76,29 +67,29 @@ export async function freeName(st: PlanState, b: EditBuilder, folder: RelPath, b
   throw new GitEditError('ALREADY_EXISTS', `No free name for "${base}${ext}" in "${folder}".`, { details: { folder, base } });
 }
 
-export interface NewPage {
+interface NewPage {
   readonly path: RelPath;
   readonly bytes: Uint8Array;
   readonly title: string;
 }
 
 /** Template path from a request: a name (`adr`) resolves inside `pages.templatesDir`. */
-export function templatePath(st: PlanState, template: RelPath): RelPath {
+function templatePath(st: PlanState, template: RelPath): RelPath {
   if (template.includes('/')) return template;
-  const name = /\.(md|markdown)$/i.test(template) ? template : `${template}.md`;
+  const name = isMarkdownFile(template) ? template : `${template}.md`;
   return joinPath(st.config.pages.templatesDir, name);
 }
 
 /** Name and content of a new page in `folder` (FR-TREE-06, FR-UX-02). */
 export async function newPage(st: PlanState, b: EditBuilder, folder: RelPath, title: string, fileName?: string, template?: RelPath): Promise<NewPage> {
   const t = title.trim() || 'Untitled';
-  if (!isUnderPath(folder, st.docsRoot)) {
+  if (!isUnder(folder, st.docsRoot)) {
     throw new GitEditError('INVALID_ARGUMENT', `"${folder}" is outside the docs root.`, { details: { folder } });
   }
   let name: string;
   if (fileName !== undefined && fileName.trim() !== '') {
     const f = fileName.trim();
-    name = /\.(md|markdown)$/i.test(f) ? f : `${f}.md`;
+    name = isMarkdownFile(f) ? f : `${f}.md`;
     assertValidName(name);
     const path = joinPath(folder, name);
     await st.assertFree(path);

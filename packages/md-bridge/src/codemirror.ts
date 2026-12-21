@@ -1,4 +1,4 @@
-import { ChangeSet, type ChangeSpec } from '@codemirror/state';
+import type { ChangeSet, ChangeSpec } from '@codemirror/state';
 import { normalizeEdits, type TextEdit } from '@gitedit/text';
 
 /**
@@ -18,9 +18,4 @@ export function fromChangeSet(changes: ChangeSet): TextEdit[] {
     out.push({ from: fromA, to: toA, insert: inserted.toString() });
   });
   return out;
-}
-
-/** Builds a `ChangeSet` for a document of `docLength`. */
-export function toChangeSet(edits: readonly TextEdit[], docLength: number): ChangeSet {
-  return ChangeSet.of(toChangeSpec(edits), docLength);
 }

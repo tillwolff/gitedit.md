@@ -1,5 +1,5 @@
 /**
- * The limits of `.gitedit/config.yml` (P4 of the review of the round 3 fixes). The file is the repository's own and is
+ * The limits of `.gitedit/config.yml`. The file is the repository's own and is
  * read without being asked, so what it can cost is bounded. This module imports nothing: the hosts read the size limit
  * from it without the rest of the config code.
  */
@@ -9,11 +9,11 @@
  * read past this size nor parsed: the defaults apply, with a diagnostic of severity `error`. (A real config has a few
  * hundred bytes. For the texts measured, a megabyte takes the YAML parser between half a second and 11 seconds and
  * up to 1.1 GB of memory, depending on what it is made of; both grow with the size and not faster. A file of
- * mistakes costs no more than one without: the reader ends at the mistake after the hundredth, R3-16. And a `%TAG`
+ * mistakes costs no more than one without: the reader ends at the mistake after the hundredth. And a `%TAG`
  * line cannot make every tag of the file as long as itself, nor thousands of them be looked at for every tagged
  * value in a key, nor a long handle be written out for every tag of a key: the reader ends where the directives of
  * the document have more than 1,024 characters together, or a million when counted once for the document and once
- * for every tag in it, R3-17.)
+ * for every tag in it.)
  */
 export const MAX_CONFIG_FILE_BYTES = 1024 * 1024;
 
@@ -28,7 +28,7 @@ export const MAX_CONFIG_YAML_ERRORS = 100;
 /**
  * The most notes (`info`: a key that no setting has) that are said about one config; one more then says how many
  * are not listed (as for `.gitedit/checks.json`). Under its megabyte the file can hold a hundred thousand such keys,
- * and what is said about the config goes to the window with it (R3-16). The number of its errors and warnings is
+ * and what is said about the config goes to the window with it. The number of its errors and warnings is
  * bounded by the settings there are and by {@link MAX_CONFIG_LIST_ENTRIES}, and the length of each by
  * {@link MAX_CONFIG_QUOTED} and {@link MAX_CONFIG_SAID}.
  */
@@ -38,7 +38,7 @@ export const MAX_CONFIG_NOTES = 100;
  * The most characters of a value or a name of the file that a message quotes: the start of it, then `…`. A message
  * that quotes a value whole is as long as the value, and a file may name one value in a hundred places (aliases,
  * `MAX_YAML_ALIASES` of `@gitedit/markdown`): a megabyte text as the root of 99 spaces gave diagnostics of 583 MB,
- * which go to the window with the config (R3-16).
+ * which go to the window with the config.
  */
 export const MAX_CONFIG_QUOTED = 80;
 

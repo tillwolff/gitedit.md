@@ -54,7 +54,7 @@ export interface RelayServer {
 }
 
 /** The tools the offered repositories allow (Read: read tools; Edit: all; whole repository: the file tools too). */
-export function toolsFor(c: McpCatalog): ToolDefinition[] {
+function toolsFor(c: McpCatalog): ToolDefinition[] {
   const names = new Set<string>();
   for (const r of c.repositories) for (const t of allowedTools(r.access, r.wholeRepository)) names.add(t.name);
   return TOOL_DEFINITIONS.filter((t) => names.has(t.name));

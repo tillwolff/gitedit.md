@@ -2,7 +2,7 @@ import { ToastQueue } from '@gitedit/ui';
 import type { TreeSnapshot } from '@gitedit/workspace';
 import type { AppServices, AppliedEditView, EditPlanView, EditRequest } from '../../services/types';
 import { describeError } from '../../services/errors';
-import { navigate, parseLocation, subscribeLocation, type Route } from '../../router';
+import { currentHash, navigate, parseLocation, subscribeLocation, type Route } from '../../router';
 import { focusEditorOnOpen } from '../../shell/pageModes';
 import { isChildlessFolderPage } from '../../tree/model';
 import { openStructureDialog, type EditFlowOptions, type StructureTarget } from './store';
@@ -10,7 +10,7 @@ import { openStructureDialog, type EditFlowOptions, type StructureTarget } from 
 export type { EditFlowOptions };
 
 /**
- * The structural edit flow (IMPLEMENTATION 3.8 "WorkspaceEdit", FR-TREE-05..09, FR-LINK-02):
+ * The structural edit flow (FR-TREE-05..09, FR-LINK-02):
  * `plan(request)` → preview when the plan needs confirmation (files and links that will change, warnings) →
  * `apply(planId)` → toast with Undo (the `undo-edit` notification) → follow the page if it moved, open the result
  * of a create, leave a deleted page, offer FR-TREE-08 when a folder page lost its last child.
@@ -98,10 +98,6 @@ export function showInfo(title: string, description?: string): void {
 }
 
 // --------------------------------------------------------------------------------------------------- navigation
-
-function currentHash(): string {
-  return typeof location === 'undefined' ? '' : location.hash;
-}
 
 /**
  * The last change of the location (every route change goes through the router), so {@link followAiEdit} can tell a

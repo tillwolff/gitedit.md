@@ -1,7 +1,7 @@
 import { findInPage, type PdfPageText } from '@gitedit/preview';
 
 /**
- * Find in page for Read mode (F49, FR-EDIT-17): the text of the rendered page as a browser's find sees it, searched
+ * Find in page for Read mode (FR-EDIT-17): the text of the rendered page as a browser's find sees it, searched
  * with the same rules as find in PDFs (`findInText`: upper and lower case alike, any run of whitespace matches any
  * other), and each match turned back into a DOM `Range` for the CSS Custom Highlight API. Nothing in the committed DOM
  * changes, so keyed block commits and Trusted Types are untouched.
@@ -206,11 +206,15 @@ export function scrollRangeIntoView(range: Range, scroller: HTMLElement | null):
 }
 
 interface HighlightRegistry {
+  get(name: string): unknown;
   set(name: string, highlight: unknown): unknown;
   delete(name: string): boolean;
 }
 
-/** The CSS Custom Highlight API's registry, or `null` (happy-dom). */
+/**
+ * The CSS Custom Highlight API's registry (Chromium/Electron), or `null` where it is missing (happy-dom): then nothing
+ * is highlighted. Shared by Read's find bar, its reveal outlines and the PDF viewer.
+ */
 export function highlightRegistry(): HighlightRegistry | null {
   const css = (globalThis as { CSS?: { highlights?: HighlightRegistry } }).CSS;
   return css?.highlights && typeof (globalThis as { Highlight?: unknown }).Highlight === 'function' ? css.highlights : null;

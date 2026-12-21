@@ -87,7 +87,7 @@ test('pdf.js draws a PDF from the repository under the production CSP', async ()
       { timeout: 30_000 },
     )
     .toBeGreaterThan(200);
-  // F37: pdf.js's text layer (createElement and textContent only, so Trusted Types allow it) and find over it.
+  // pdf.js's text layer (createElement and textContent only, so Trusted Types allow it) and find over it.
   await expect(win.getByTestId('file-pdf-text').first().getByText('Revenue grew 11%.')).toHaveCount(1, { timeout: 30_000 });
   await win.getByRole('searchbox', { name: 'Find in PDF' }).fill('revenue');
   await expect(win.getByTestId('file-pdf-find-count')).toHaveText('1 of 1');

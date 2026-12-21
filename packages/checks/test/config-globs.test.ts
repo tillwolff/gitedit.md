@@ -2,9 +2,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { effectiveSeverity, isIgnoredPage, parseChecksConfig } from '../src/index';
 
 /**
- * The globs of `.gitedit/checks.json` (`ignore`, `overrides[].files`) are matched by `@gitedit/platform`'s own matcher
- * (review round 3: R3-8, and P2 and P8 of the review of its fixes). They are somebody else's text in a repository
- * somebody else wrote, and picomatch froze on some of them: the checks worker never answered again.
+ * The globs of `.gitedit/checks.json` (`ignore`, `overrides[].files`) are matched by `@gitedit/platform`'s own matcher.
+ * They are somebody else's text in a repository somebody else wrote, and picomatch froze on some of them: the checks
+ * worker never answered again.
  *
  * picomatch is replaced here by a function that only notes what it was asked: a glob that reached it shows as a failed
  * test, and no test can hang in it.
@@ -43,7 +43,7 @@ describe('globs of .gitedit/checks.json', () => {
     expect(asked).toEqual([]);
   });
 
-  it('answer at once for a glob that ends in backslashes, which picomatch never finished compiling (P2)', () => {
+  it('answer at once for a glob that ends in backslashes, which picomatch never finished compiling', () => {
     // `docs/x` and four backslashes: `createFileFilter` and `isIgnoredPage` did not return.
     for (const glob of ['docs/x\\\\\\\\', '[\\\\\\\\', '*\\\\\\\\', 'a/\\\\\\\\\\\\', '{\\\\\\\\']) {
       const parsed = config({ ignore: [glob], ...filesOff([glob]) });
@@ -58,7 +58,7 @@ describe('globs of .gitedit/checks.json', () => {
     expect(isIgnoredPage(parsed.config, 'docs/x\\')).toBe(false);
   });
 
-  it('answer at once for ++?++?…x and a file named with plus signs, which took picomatch seconds to minutes (P2)', () => {
+  it('answer at once for ++?++?…x and a file named with plus signs, which took picomatch seconds to minutes', () => {
     const glob = `${'++?'.repeat(8)}x`;
     const parsed = config({ ignore: [glob], ...filesOff([glob]) });
     expect(parsed.diagnostics).toEqual([]);
@@ -75,7 +75,7 @@ describe('globs of .gitedit/checks.json', () => {
     expect(isIgnoredPage(parsed.config, `${'+a'.repeat(8)}x`)).toBe(false);
   });
 
-  it('are read as patterns whatever their stars and alternatives, with nothing said about them (P8)', () => {
+  it('are read as patterns whatever their stars and alternatives, with nothing said about them', () => {
     const endings =
       'png,jpg,jpeg,gif,svg,webp,avif,bmp,ico,tif,tiff,pdf,zip,gz,tar,mp4,mov,webm,mp3,wav,ogg,woff,woff2,ttf,otf,eot,psd,ai,sketch,fig,xd,drawio';
     // Each of these was "not used as a pattern" before: [glob, a page it ignores, a page it does not].

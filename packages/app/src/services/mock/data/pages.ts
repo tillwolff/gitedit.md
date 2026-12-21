@@ -1,6 +1,5 @@
 /**
- * Page fixtures for the mock AppServices: the design's sample repository `acme/platform`, docs root `docs/`
- * (design-specs/PageTree.md §8, Main.md §8, Source.md §8, Edit.md §8, Folder.md §8, QuickOpen.md §8).
+ * Page fixtures for the mock AppServices: the design's sample repository `acme/platform`, docs root `docs/`.
  * Add pages here; the tree, quick open, folder index and breadcrumbs are derived from this list.
  */
 import type { GitStatusLetter } from '@gitedit/git';
@@ -112,7 +111,7 @@ git push origin v2.13.2 --force-with-lease
 \`\`\`
 `;
 
-/** deploy.md at 7d3a1f2 (History.md §8, time travel). */
+/** deploy.md at 7d3a1f2 (time travel). */
 export const DEPLOY_MD_AT_7D3A1F2 = `---
 owner: "@platform-team"
 status: published
@@ -377,8 +376,8 @@ export const MOCK_UNUSED_ASSETS: readonly MockAsset[] = [
   { path: 'docs/runbooks/incident-timeline.pdf', sizeBytes: 96_420 },
 ];
 
-/** Initially collapsed tree nodes (PageTree.md §4). */
+/** Initially collapsed tree nodes. */
 export const INITIALLY_COLLAPSED = ['docs/runbooks/', 'docs/adr/'];
 
-/** Recent pages for quick open (QuickOpen.md §8). */
+/** Recent pages for quick open. */
 export const RECENT_PAGES = ['docs/guides/deploy.md', 'docs/architecture/backend.md', 'docs/guides/local-development.md', 'docs/runbooks/incident-response.md'];

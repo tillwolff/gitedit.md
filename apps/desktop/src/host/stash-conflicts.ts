@@ -6,7 +6,7 @@ import type { AppDataStore } from '@gitedit/platform';
  * The conflicts GitEdit's own `stash apply` left (a pull's set-aside changes that did not go back cleanly, FR-GIT-03;
  * set-aside work put back, FR-GIT-04), noted by the host in its private store (`<userData>/host-data`, which no HostApi
  * call reaches) so their markers keep git's labels (`Updated upstream`, `Stashed changes`) after the app or its host
- * restarts (B4, FR-GIT-07). Without the note every marker line in those files counted, so Stage all kept a page that
+ * restarts (FR-GIT-07). Without the note every marker line in those files counted, so Stage all kept a page that
  * shows markers as an example (a code block about conflicts) conflicted after a restart.
  *
  * Each record is a git dir and the conflicts' keys (path and both sides' blobs, `CliRepo`'s `conflictKey`): a key only

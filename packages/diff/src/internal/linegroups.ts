@@ -4,7 +4,7 @@
  *
  * 1. Lines are paired by similarity (Dice on word bigrams ≥ θ, order-preserving).
  * 2. The group splits into sub-blocks where only one side has lines between two pairs, so a paragraph inserted before
- *    an edited line shows as its own insertion instead of being zipped against the edit (Compare.md source rows).
+ *    an edited line shows as its own insertion instead of being zipped against the edit.
  * 3. Word highlights: a sub-block with as many deleted as inserted lines highlights each similar pair (lines without
  *    a partner get no highlights; the line tint says enough). Otherwise (a reflowed paragraph) the joined texts are
  *    word-diffed and the highlights split back onto the lines; a line that changed completely gets none.
@@ -12,7 +12,7 @@
 import { dice, lineSimilarity, pairRuns, profile, type Profile } from './similarity';
 import { wordDiff, type TextRun } from './words';
 
-export interface SubBlock {
+interface SubBlock {
   /** Indices into the group's old / new lines. */
   readonly dels: readonly number[];
   readonly adds: readonly number[];
@@ -127,7 +127,7 @@ function range(from: number, to: number): number[] {
 }
 
 /** Splits runs of a `\n`-joined text back into `count` lines. */
-export function splitRuns(runs: readonly TextRun[], count: number): TextRun[][] {
+function splitRuns(runs: readonly TextRun[], count: number): TextRun[][] {
   const lines: TextRun[][] = [[]];
   for (const r of runs) {
     const parts = r.text.split('\n');

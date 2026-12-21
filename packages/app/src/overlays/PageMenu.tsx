@@ -20,7 +20,7 @@ import { exportPages, printPages } from '../export/actions';
 import { useRepositoryReadOnly } from '../services/readOnly';
 
 /**
- * Page menu (design-specs/PageMenu.md "Source lives here"): the "More page actions" (⋯) menu of the page header.
+ * Page menu ("Source lives here"): the "More page actions" (⋯) menu of the page header.
  * FR-EDIT-01 (Edit Markdown source, Ctrl /), FR-GIT-08 (Page history), FR-DIFF-02 (Compare with previous version),
  * FR-CHECK-01 (Check this page: a checks run of this page; progress and results in the status bar, the Problems panel
  * and the editor), FR-LINK-02 (Copy relative link), FR-AI-04 (Copy page as Markdown), FR-TREE-06/05/09 (Rename…,

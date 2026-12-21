@@ -38,7 +38,7 @@ export type ChecksFileRead =
   /**
    * `bytes`: the file's size as it is stored (its encoding, byte order mark and line endings), which is what the checks
    * worker measures. Without it the text is measured as UTF-8, which is smaller for a file saved as UTF-16 or with
-   * CRLF: Settings then showed the words of a file the checks did not use (P11 of the review of the round 3 fixes).
+   * CRLF: Settings then showed the words of a file the checks did not use.
    */
   | { readonly kind: 'text'; readonly text: string; readonly bytes?: number }
   /** It exists but is not text (`message` absent), or reading it failed (`message`: the reason). */
@@ -49,7 +49,7 @@ const NOT_TEXT: Readonly<Record<ChecksFileKind, string>> = {
   dictionary: 'The file is not readable text, so the checks do not use its words.',
 };
 
-/** Over `MAX_CHECKS_FILE_BYTES`: the checks do not read such a file, and neither does this view (review R3-9). */
+/** Over `MAX_CHECKS_FILE_BYTES`: the checks do not read such a file, and neither does this view. */
 const TOO_LARGE: Readonly<Record<ChecksFileKind, string>> = {
   config: 'The file is larger than 1 MB, so the checks use the defaults.',
   dictionary: 'The file is larger than 1 MB, so the checks do not use its words.',
@@ -72,7 +72,7 @@ function unreadableProblems(kind: ChecksFileKind, read: ChecksFileRead): readonl
  * The view of both files. `checks.json` problems are its diagnostics of severity `error` and `warning` (invalid JSON,
  * wrong values: the settings the checks skip); notes (comments, trailing commas, unknown keys) are not problems. The
  * word count is that of {@link parseWordList} (every section, a word once per section). `commitBlock` is `commit.block`
- * (F32, D-55). A file of more than a megabyte has one problem saying so, as the checks do not use it (R3-9).
+ * (D-55). A file of more than a megabyte has one problem saying so, as the checks do not use it.
  */
 export function checksFilesView(config: ChecksFileRead, dictionary: ChecksFileRead): ChecksFilesView {
   // A file the checks do not use for its size is not parsed here either: one problem, no settings, no words.

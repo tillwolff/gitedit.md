@@ -1,5 +1,5 @@
 /**
- * Content hashes (IMPLEMENTATION 2.5 "Content addressing"). WebCrypto is used so the functions run in workers,
+ * Content hashes. WebCrypto is used so the functions run in workers,
  * the renderer and Node alike. Both are async.
  *
  * - {@link gitBlobOid}: the SHA-1 git blob id of raw bytes (`sha1("blob <len>\0" + bytes)`), equal to

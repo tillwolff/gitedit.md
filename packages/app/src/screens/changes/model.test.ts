@@ -160,7 +160,7 @@ describe('listLabel', () => {
   });
 });
 
-describe('the summary before a commit (F32, D-55)', () => {
+describe('the summary before a commit (D-55)', () => {
   const MERGE = { kind: 'merge', id: 'm', oursLabel: 'main', theirsLabel: 'feature', startedByGitEdit: true } as const;
   const view = (staged: readonly ChangeEntry[], unstaged: readonly ChangeEntry[] = [], conflicted: readonly ChangeEntry[] = []): ChangesView => ({
     groups: { staged, unstaged, conflicted },

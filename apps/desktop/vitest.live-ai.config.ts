@@ -1,7 +1,7 @@
 import { defineConfig } from 'vitest/config';
 
 /**
- * The live AI checks (T13, NFR-13): the AI prompt evaluation against real models, `pnpm test:live-ai`. Not part of
+ * The live AI checks (NFR-13): the AI prompt evaluation against real models, `pnpm test:live-ai`. Not part of
  * `pnpm test` (the root config lists only `vitest.config.ts` files): it needs API keys, costs money and its results
  * depend on the model. Each check skips without its key (`live-ai/README.md`).
  */

@@ -104,11 +104,16 @@ function PageContent({
   const view = page.status === 'ready' ? page.value : null;
   const readOnly = view?.readOnlyReason ?? null;
   const editor = useEditSession(services, path, view !== null && readOnly === null && mode !== 'read', tracker);
-  // A page whose editor cannot open shows Read under the error notice; the app stays in Edit.
-  const effectiveMode: ViewMode = readOnly !== null || (editor.error !== null && mode !== 'read') ? 'read' : mode;
   // Only what the page shows: the write bookkeeping (`writing`, `lastWrittenAt`) re-renders the status bar's reporter
   // below, not the page (it changes on the typing path).
   const sessionState = editor.session?.state ?? NO_STATE;
+  // #186: a page the Markdown parser must not be given (longer, deeper nested or slower than its limits) is
+  // never shown in the visual editor: Edit shows it in Source, Read as its text.
+  const sessionTooComplex = useSelected(sessionState, (s) => s?.tooComplex ?? null);
+  // A page whose editor cannot open shows Read under the error notice; the app stays in Edit.
+  const allowedMode: ViewMode = readOnly !== null || (editor.error !== null && mode !== 'read') ? 'read' : mode;
+  const effectiveMode: ViewMode = allowedMode === 'edit' && sessionTooComplex !== null ? 'source' : allowedMode;
+  const tooComplex = effectiveMode === 'read' ? (view?.tooComplex ?? null) : sessionTooComplex;
   const writeFailure = useSelected(sessionState, (s) => s?.error ?? null);
   const deletedOnDisk = useSelected(sessionState, (s) => s?.deleted === true);
   const conflict = useSelected(sessionState, (s) => s?.conflict ?? null);
@@ -303,7 +308,8 @@ function PageContent({
     id: 'page.toggleSource',
     title: 'Edit Markdown source',
     keys: ['Mod+/'],
-    enabled: () => view !== null && readOnly === null,
+    // A page the visual editor must not show stays in Source.
+    enabled: () => view !== null && readOnly === null && (effectiveMode !== 'source' || tooComplex === null),
     run: () => switchMode(effectiveMode === 'source' ? 'edit' : 'source'),
   });
   useCommand({ id: 'page.read', title: 'Switch to Read mode', enabled: () => mode !== 'read', run: () => switchMode('read') });
@@ -388,6 +394,28 @@ function PageContent({
         {readOnly}
       </Banner>,
     );
+  // #186: the Markdown parser is not given this page; it shows as it is written.
+  if (tooComplex !== null) {
+    const recheck = effectiveMode !== 'read' && session?.checkMarkdown ? () => void session.checkMarkdown?.() : null;
+    notices.push(
+      <Banner
+        key="too-complex"
+        variant="warning"
+        title="This page is shown as plain Markdown."
+        {...(recheck
+          ? {
+              actions: (
+                <Button size={30} onPress={recheck} hint="Press to check whether the visual editor can show the page now">
+                  Check again
+                </Button>
+              ),
+            }
+          : {})}
+      >
+        {tooComplex} {effectiveMode === 'read' ? 'Its text is shown as it is written.' : 'You can still edit its Markdown here.'}
+      </Banner>,
+    );
+  }
   // FR-DIO-06: plain .drawio files on this page render in-app; the notice offers converting them.
   const plainDiagrams = effectiveMode === 'source' ? [] : plainDiagramRefs(view.rendered, view.path);
   if (plainDiagrams.length) notices.push(<PlainDiagramsBanner key="plain-diagrams" paths={plainDiagrams} />);
@@ -444,7 +472,7 @@ function PageContent({
         session={editor.session}
         currentText={editor.tracker.current}
         target={target}
-        split={split}
+        split={split && tooComplex === null}
         onCursorChange={setCursor}
         onPositionChange={(p) => {
           position.current = p;
@@ -470,7 +498,7 @@ function PageContent({
     <div className="ge-pagescreen" data-testid={`screen-page-${effectiveMode}`}>
       <PageHeader>
         <Breadcrumb items={view.breadcrumbs} />
-        {effectiveMode === 'source' ? (
+        {effectiveMode === 'source' && tooComplex === null ? (
           <ModePill
             icon="code"
             closeLabel="Close source, back to the visual editor"
@@ -488,7 +516,7 @@ function PageContent({
           </>
         ) : null}
         {effectiveMode === 'edit' ? <IconButton icon="history" label="Page history" hint="Press to see the page history" onPress={openHistory} /> : null}
-        {effectiveMode === 'source' ? (
+        {effectiveMode === 'source' && tooComplex === null ? (
           <ToggleButton
             icon="split"
             isSelected={split}
@@ -561,7 +589,7 @@ const WRITE_MAX_WAIT_MS = 2000;
 const SLOW_WRITE_MS = 400;
 
 /**
- * The status bar's save state for the open page (StatusBar.md §2, D-36):
+ * The status bar's save state for the open page (D-36):
  * - "Not saved" while a write failed, while the file is deleted on disk (nothing is written until it is put back), and
  *   while the user chooses between their version and a change made on disk (D-37);
  * - "Saving…" once a write keeps the edits off the disk {@link SLOW_WRITE_MS} longer than the write timing allows (the

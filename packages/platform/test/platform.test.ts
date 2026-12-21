@@ -188,7 +188,7 @@ describe('platform helpers', () => {
   });
 });
 
-describe('git folder and dot segments (FR-GIT-11, F58 security review S7)', () => {
+describe('git folder and dot segments (FR-GIT-11)', () => {
   it('finds .git in every spelling that reaches the git folder on Windows or macOS', async () => {
     const { hasGitSegment } = await import('../src/paths');
     for (const p of ['.git', '.git/config', 'docs/.GIT', '.git.', '.git. .', '.git ', '.git::$INDEX_ALLOCATION', '.g‌it', '﻿.git', 'GIT~1', 'a/.git~2/b'])
@@ -203,7 +203,7 @@ describe('git folder and dot segments (FR-GIT-11, F58 security review S7)', () =
   });
 });
 
-describe('the git folder check on long names (F58 security review, S7)', () => {
+describe('the git folder check on long names', () => {
   it('takes linear time on a long run of dots and spaces', async () => {
     const { hasGitSegment, hasDotSegment } = await import('../src/paths');
     const long = `${'. '.repeat(100_000)}x`;

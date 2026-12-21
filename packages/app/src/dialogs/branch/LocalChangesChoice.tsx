@@ -3,10 +3,10 @@ import type { WorkInProgressView } from '../../services/types';
 import { wipLegend } from './names';
 
 /**
- * The carry-over choice (BranchPicker.md §2 "Carry-over fieldset", FR-GIT-04): legend `You have 4 uncommitted
- * changes` (the open pages' edits are among them: they are on disk as they are made, D-36), radios `Take them to the
- * new branch` (carry, default) / `Stash them here and open the branch clean` (stash). Renders nothing without
- * uncommitted changes. `carryDisabled` (git cannot carry them) leaves only stashing.
+ * The carry-over choice (FR-GIT-04): legend `You have 4 uncommitted changes` (the open pages' edits are among them:
+ * they are on disk as they are made, D-36), radios `Take them to the new branch` (carry, default) / `Stash them here
+ * and open the branch clean` (stash). Renders nothing without uncommitted changes. `carryDisabled` (git cannot carry
+ * them) leaves only stashing.
  */
 export function LocalChangesChoice({
   wip,

@@ -3,7 +3,7 @@ import type { BlockKind, ParsedDocument, AlertType } from '@gitedit/markdown';
 import type { Root as HastRoot } from 'hast';
 
 /**
- * Render pipeline contract (D-09, IMPLEMENTATION 3.5):
+ * Render pipeline contract (D-09):
  *
  * ```text
  * canonical text -> micromark/mdast (cached by OID) -> mdast-util-to-hast -> [hast-util-raw if HTML] -> GFM tagfilter
@@ -31,7 +31,7 @@ export interface RenderRequest {
   readonly parsed?: ParsedDocument;
   /** Emit `data-src-from/to` on block elements and formulas (Read mode, split preview). Default `true`. */
   readonly sourceOffsets?: boolean;
-  /** Compact typography for the Source split preview (Source.md §2.5). */
+  /** Compact typography for the Source split preview. */
   readonly variant?: 'page' | 'preview' | 'diff';
   /**
    * The page's `conflict-marker-size` (`.gitattributes`) when the caller knows it, for the renderer's conflict finder
@@ -77,7 +77,7 @@ export interface RenderedBlock {
   readonly line?: number;
   /**
    * The block contains raw HTML from the document: the DOM commit runs DOMPurify over it as a second pass
-   * (IMPLEMENTATION 3.11) before it reaches the Trusted Types sink.
+   * before it reaches the Trusted Types sink.
    */
   readonly rawHtml?: boolean;
 }
@@ -102,7 +102,7 @@ export interface PropertyView {
 
 export interface FrontMatterView {
   readonly properties: readonly PropertyView[];
-  /** Properties shown as pills (Main.md: title and description are not pills). */
+  /** Properties shown as pills (title and description are not pills). */
   readonly pills: readonly PropertyView[];
   readonly error: { readonly message: string; readonly line: number } | null;
 }
@@ -141,7 +141,7 @@ export interface RenderHooks {
 }
 
 /**
- * Renderer extension (FR-MD-12, IMPLEMENTATION 3.5 "Extension point"), the built-in subset for v1: fence handlers by
+ * Renderer extension (FR-MD-12), the built-in subset for v1: fence handlers by
  * language (PlantUML, admonition dialects) and a hast transform that runs after sanitizing. Extension output is
  * trusted, so extensions are built in only (Q-34). `name@version` is part of every block cache key.
  */
@@ -187,7 +187,7 @@ export interface MathRenderer {
   renderInline(tex: string): string;
   renderDisplay(tex: string): string;
   /**
-   * MathJax 4 (SVG + MathML, loaded lazily) for a formula KaTeX rejects (F26, IMPLEMENTATION 3.5 "Math"). Rejects when
+   * MathJax 4 (SVG + MathML, loaded lazily) for a formula KaTeX rejects. Rejects when
    * MathJax cannot render it either; the caller then shows KaTeX's error.
    */
   renderFallback?(tex: string, display: boolean): Promise<string>;

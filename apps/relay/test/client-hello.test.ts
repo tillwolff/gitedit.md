@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { checkClientHello, HandshakeGate, MAX_FIRST_RECORD } from '../src/client-hello';
 import { clientHello, serverHello, type ClientHelloParts } from './helpers';
 
-/** The relay's check of the client's first TLS record (F58 review, R1: no proxying to other sites behind a front end). */
+/** The relay's check of the client's first TLS record (no proxying to other sites behind a front end). */
 describe('checkClientHello', () => {
   const check = (parts: ClientHelloParts, host = 'gitlab.com') => checkClientHello(clientHello(parts), host);
 
@@ -59,7 +59,7 @@ describe('checkClientHello', () => {
   });
 });
 
-/** Every ClientHello in the clear is checked, also the second one after a HelloRetryRequest (F58 review). */
+/** Every ClientHello in the clear is checked, also the second one after a HelloRetryRequest. */
 describe('HandshakeGate', () => {
   const ccs = Uint8Array.from([0x14, 3, 3, 0, 1, 1]);
   const bytes = (out: Uint8Array[] | 'refused') => (out === 'refused' ? 'refused' : out.reduce((n, b) => n + b.length, 0));
@@ -111,7 +111,7 @@ describe('HandshakeGate', () => {
     expect(data.fromServer(Uint8Array.from([0x17, 3, 3, 0, 40, ...new Uint8Array(40)]))).toBe('refused');
   });
 
-  // Round 3 review, R3-3: any alert used to open the gate, so after a warning (the handshake goes on) a second
+  // Regression: any alert used to open the gate, so after a warning (the handshake goes on) a second
   // ClientHello for another site passed unchecked.
   const warning = Uint8Array.from([0x15, 3, 3, 0, 2, 1, 112]); // unrecognized_name
   const fatal = Uint8Array.from([0x15, 3, 3, 0, 2, 2, 40]); // handshake_failure

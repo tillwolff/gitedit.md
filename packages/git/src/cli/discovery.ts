@@ -5,7 +5,7 @@ import { compareVersions, parseGitVersion } from './parsers';
 /** Minimum supported git (D-11): `merge-tree --write-tree`, `cat-file --batch-command`, `--path-format`. */
 export const MIN_GIT_VERSION = '2.39.0';
 
-/** Well-known install locations per OS, tried after the settings path and the login-shell PATH (IMPLEMENTATION 3.7). */
+/** Well-known install locations per OS, tried after the settings path and the login-shell PATH. */
 export function wellKnownGitPaths(os: OsId | undefined, env: { localAppData?: string; programFiles?: string; home?: string } = {}): string[] {
   const win = [
     `${env.programFiles ?? 'C:\\Program Files'}\\Git\\cmd\\git.exe`,
@@ -22,9 +22,9 @@ export function wellKnownGitPaths(os: OsId | undefined, env: { localAppData?: st
 }
 
 /**
- * The git that ships with the app (Q-02, F6): dugite-native (Git for Windows' MinGit build on Windows, with Git LFS and
+ * The git that ships with the app (Q-02): dugite-native (Git for Windows' MinGit build on Windows, with Git LFS and
  * Git Credential Manager), unpacked next to the app (`<resources>/git`). Used only when no installed git >= 2.39 is
- * found, so the app and the user's own git keep sharing one configuration where there is one (IMPLEMENTATION 3.7).
+ * found, so the app and the user's own git keep sharing one configuration where there is one.
  */
 export interface BundledGit {
   /** Absolute path of the executable: `<dir>\cmd\git.exe` on Windows, `<dir>/bin/git` elsewhere. */
@@ -97,7 +97,7 @@ export interface ProbedGit extends GitInstallation {
 }
 
 /**
- * Finds the git to use (IMPLEMENTATION 3.7 "Finding git"): 1. the settings path, 2. the login-shell PATH (the
+ * Finds the git to use: 1. the settings path, 2. the login-shell PATH (the
  * runner's `which`), 3. well-known locations, 4. `/usr/bin/git` on macOS only if `xcode-select -p` succeeds (else the
  * stub would open an install dialog), 5. the git that ships with the app (`bundledGit`, Q-02; `bundledFallback` says
  * whether there is one). The first installation >= {@link MIN_GIT_VERSION} wins; if only older ones exist the newest is
@@ -218,7 +218,7 @@ export interface ChosenGitOptions {
 }
 
 /**
- * Checks a git program the user chose in Settings (Git "Choose…"; step 1 of "Finding git", IMPLEMENTATION 3.7) before
+ * Checks a git program the user chose in Settings (Git "Choose…"; step 1 of {@link probeGitInstallation}) before
  * it is kept: the file must be named like git ({@link isGitProgramName}; nothing else is ever started), run as git
  * (`--version`) and be at least {@link MIN_GIT_VERSION}. On macOS, `/usr/bin/git` counts only when the Command Line
  * Tools are installed (otherwise the stub opens an install dialog and is not run). Rejects `GIT_NOT_FOUND` with
@@ -255,7 +255,7 @@ export function gitFeatures(version: string): GitFeatures {
   return { fetchPorcelain: compareVersions(version, '2.41.0') >= 0 };
 }
 
-/** Capability flags of the desktop CLI engine (IMPLEMENTATION 3.7 / 5.1). */
+/** Capability flags of the desktop CLI engine. */
 export function cliCapabilities(g: { display: string }, o: { lfs: boolean; objectFormat?: 'sha1' | 'sha256' }): GitCapabilities {
   return {
     engine: 'git-cli',

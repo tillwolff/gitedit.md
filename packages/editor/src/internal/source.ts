@@ -12,14 +12,14 @@ import { cmProblemIds, cmProblems, type CMProblemsField } from './problem-decora
 import { cmChangeMarks, cmChangeMarksEffect } from './change-marks';
 
 /**
- * Source mode (FR-EDIT-01, Source.md): a CodeMirror 6 view on the canonical text. Lezer (`lang-markdown`) is used for
+ * Source mode (FR-EDIT-01): a CodeMirror 6 view on the canonical text. Lezer (`lang-markdown`) is used for
  * highlighting only and only ever sees the canonical LF text. Edits go to `CanonicalDocument.dispatch`; the canonical
  * history is the only one (FR-EDIT-15: Mod-Z calls the canonical undo, never CodeMirror's `history()`).
  */
 
 const MIRROR = Annotation.define<boolean>();
 
-export interface SourceHooks {
+interface SourceHooks {
   onUpdate(): void;
   openFind(replace: boolean): void;
   onFocusChange(focused: boolean): void;
@@ -32,7 +32,7 @@ export interface SourceHooks {
 /** CodeMirror default keys minus Mod-/ (the global "Markdown source" toggle) and Mod-Enter. */
 const sourceDefaultKeymap: readonly KeyBinding[] = defaultKeymap.filter((b) => b.key !== 'Mod-/');
 
-/** Source.md §2.4 sizes; text, line height and the line-number column follow the text size (`--ge-ed-text-scale`). */
+/** Source mode sizes; text, line height and the line-number column follow the text size (`--ge-ed-text-scale`). */
 const theme = EditorView.theme({
   '&': {
     height: '100%',
@@ -41,7 +41,7 @@ const theme = EditorView.theme({
     fontSize: 'calc(12.5px * var(--ge-ed-text-scale, 1))',
   },
   '&.cm-focused': { outline: 'none' },
-  '.cm-scroller': { fontFamily: 'var(--ge-font-mono)', lineHeight: 'calc(22px * var(--ge-ed-text-scale, 1))', overflow: 'auto' },
+  '.cm-scroller': { fontFamily: 'var(--ge-font-mono)', lineHeight: 'calc(22px * var(--ge-ed-text-scale, 1))', overflow: 'auto', scrollbarGutter: 'stable' },
   '.cm-content': { padding: '8px 0 40vh', caretColor: 'var(--ge-ink, #0a0a0a)' },
   '.cm-line': { padding: '0 16px 0 0' },
   '.cm-gutters': { backgroundColor: 'transparent', border: 'none', color: 'var(--ge-text-gutter, #767676)' },

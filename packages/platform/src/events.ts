@@ -117,11 +117,6 @@ export function mapObservable<S, T>(source: Observable<S>, project: (value: S) =
   };
 }
 
-/** A constant observable. */
-export function constantObservable<T>(value: T): Observable<T> {
-  return { get: () => value, subscribe: () => () => {} };
-}
-
 /** Collects disposables and releases them in reverse order. */
 export class DisposableStore implements Disposable {
   #items: Disposable[] = [];

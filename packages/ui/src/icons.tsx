@@ -2,7 +2,7 @@ import { createElement, useId, type CSSProperties, type ReactElement } from 'rea
 
 /**
  * Icon set from the design boards (24×24 viewBox, `fill="none" stroke="currentColor" stroke-linecap="round"
- * stroke-linejoin="round"`). Paths are verbatim from design-specs/*.md §7. Size and stroke width vary per use;
+ * stroke-linejoin="round"`). Paths are verbatim from the boards. Size and stroke width vary per use;
  * the defaults below are the most common ones. Icons are always `aria-hidden`; the control carries the label.
  *
  * About 20 of these are copied from or based on Lucide (https://lucide.dev, ISC, part MIT from Feather); their names and

@@ -58,7 +58,7 @@ function setUp() {
   return { log, deferred, starts: () => starts, onStart: () => onStart };
 }
 
-describe('deferWorkers (the workers start when a repository opens, F58)', () => {
+describe('deferWorkers (the workers start when a repository opens)', () => {
   it('starts nothing until the first call, then every worker once, and calls wait for the host port', async () => {
     const { log, deferred, starts, onStart } = setUp();
     expect(deferred.started).toBe(false);

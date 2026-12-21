@@ -1,12 +1,5 @@
 import type { CSSProperties, ReactNode } from 'react';
-import {
-  Dialog as AriaDialog,
-  DialogTrigger as AriaDialogTrigger,
-  Heading,
-  Modal as AriaModal,
-  ModalOverlay,
-  type DialogTriggerProps,
-} from 'react-aria-components';
+import { Dialog as AriaDialog, Heading, Modal as AriaModal, ModalOverlay } from 'react-aria-components';
 import { Button, IconButton } from './primitives';
 import type { PressHint } from './tooltip';
 import { cx } from './util';
@@ -38,7 +31,7 @@ export interface ModalProps {
   readonly children: ReactNode | ((o: { readonly close: () => void }) => ReactNode);
 }
 
-/** Scrim + modal + dialog in one. Controlled (`isOpen`) or inside a {@link DialogTrigger}. */
+/** Scrim + modal + dialog in one (`isOpen` or `defaultOpen`). */
 export function Modal({
   isOpen,
   defaultOpen,
@@ -69,11 +62,6 @@ export function Modal({
       </AriaModal>
     </ModalOverlay>
   );
-}
-
-/** Wires a trigger button to a {@link Modal}: `<DialogTrigger><Button/><Modal>…</Modal></DialogTrigger>`. */
-export function DialogTrigger(props: DialogTriggerProps) {
-  return <AriaDialogTrigger {...props} />;
 }
 
 /**

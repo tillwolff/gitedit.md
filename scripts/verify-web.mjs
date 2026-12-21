@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// `pnpm verify:web <url>` (F58): checks that a deployed GitEdit.md web app is exactly what its source code builds. The
+// `pnpm verify:web <url>`: checks that a deployed GitEdit.md web app is exactly what its source code builds. The
 // web app is AGPL-3.0 software that people trust with their repositories and tokens, so anyone can check that the code
 // a server sends them is the code in this repository: its `/build.json` names the commit and the build's inputs, this
 // script builds that commit with them and compares every built file with the one the server sends.
@@ -25,16 +25,8 @@ import { tmpdir } from 'node:os';
 import { basename, join, relative, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 import { fail, gitState, pnpm, root, runMain, stepper } from './lib/run.mjs';
-import {
-  contentTypeProblem,
-  cspSources,
-  DEFAULT_RELAY_URL,
-  headerProblems,
-  nginxSecurityHeaders,
-  SANDBOX_PAGES,
-  sandboxFrameSource,
-  sandboxProblems,
-} from './lib/web-deploy.mjs';
+import { contentTypeProblem, cspSources, DEFAULT_RELAY_URL, headerProblems, SANDBOX_PAGES, sandboxFrameSource, sandboxProblems } from './lib/web-deploy.mjs';
+import { nginxSecurityHeaders } from './lib/nginx-headers.mjs';
 import { locationFor, locationHeaders, NGINX_CONF_PATH as SANDBOX_NGINX_CONF } from '../apps/web-sandbox/serve.mjs';
 
 const USAGE = 'pnpm verify:web <url of the web app> [--keep] [--sandbox-frames <origin,origin>]';
@@ -102,7 +94,7 @@ async function verifySandbox(sandboxOrigin, expectedOrigins, out) {
   const page = await fetch(sandboxOrigin + SANDBOX_PAGES[0], { cache: 'no-store', redirect: 'manual' });
   await page.body?.cancel();
   const appOrigins = cspSources(page.headers.get('content-security-policy') ?? '', 'frame-ancestors');
-  // Exactly the expected web apps, no other site (F58 review part 2): in the order it was built for them.
+  // Exactly the expected web apps, no other site: in the order it was built for them.
   if ([...appOrigins].sort().join(' ') !== [...expectedOrigins].sort().join(' '))
     return {
       count: 0,
@@ -138,7 +130,7 @@ async function main() {
 
   step(`What ${origin} says it is`);
   const response = await fetch(`${origin}/build.json`, { cache: 'no-store' });
-  if (!response.ok) fail(`${origin}/build.json answered ${response.status}: not a GitEdit.md web app, or one built before F58.`);
+  if (!response.ok) fail(`${origin}/build.json answered ${response.status}: not a GitEdit.md web app, or one too old to have it.`);
   const info = await response.json();
   if (info?.app !== 'GitEdit.md' || !/^[0-9a-f]{40}$/.test(info.commit ?? '')) fail(`${origin}/build.json names no commit: ${JSON.stringify(info)}`);
   // Printed as JSON: the values come from the server.

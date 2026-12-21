@@ -6,12 +6,11 @@ import { sessionWords } from './model';
 import './merge.css';
 
 /**
- * The way back into a merge in progress (FR-GIT-14; Merge.md §1 note "the app needs a way back into a merge that is
- * still in progress"). A status-bar item next to the branch, in the status bar's own language: git-merge icon 13,
- * `Merging main`, then `· 2 conflicts left` in the conflict red or `· ready to finish` in the resolved green. It shows
- * for merges started here and in another tool (the session observable covers both), and hides on the Merge screen
- * itself (the board's status bar says nothing about the merge there). A pull stopped at conflicts (a rebase) reads
- * `Pulling origin/main`.
+ * The way back into a merge in progress (FR-GIT-14). A status-bar item next to the branch, in the status bar's own
+ * language: git-merge icon 13, `Merging main`, then `· 2 conflicts left` in the conflict red or `· ready to finish` in
+ * the resolved green. It shows for merges started here and in another tool (the session observable covers both), and
+ * hides on the Merge screen itself (the board's status bar says nothing about the merge there). A pull stopped at
+ * conflicts (a rebase) reads `Pulling origin/main`.
  */
 export function MergeStatusEntry() {
   const services = useServices();

@@ -5,6 +5,7 @@ import { Rendered } from '../../../components/Rendered';
 import type { PageView, RepoPath } from '../../../services/types';
 import { navigate } from '../../../router';
 import type { PagePosition } from '../../../shell/pageModes';
+import { ContentWidthResizers } from '../ContentWidthResizers';
 import { OutlineAside, outlineItems } from './OutlineAside';
 import { PropertiesRow } from './PropertiesRow';
 import { ReadFind } from './ReadFind';
@@ -13,10 +14,11 @@ import { useScrollSpy } from './scrollSpy';
 import './read.css';
 
 /**
- * Read mode body (Main.md §2.3-2.5; FR-EDIT-01 Read, FR-MD-01..10): the scrolling content column with the 680px
+ * Read mode body (FR-EDIT-01 Read, FR-MD-01..10): the scrolling content column with the 680px
  * article (properties row + rendered blocks; width and size follow the FR-UX-03 settings through
  * `--ge-content-width` / `--ge-content-zoom`) and the fixed 232px "On this page" panel, which does not scroll with
- * the content. Below ~1000px of main width the panel hides.
+ * the content. Below ~1000px of main width the panel hides. Dragging the article's edges changes the page width (#180,
+ * `ContentWidthResizers`).
  *
  * Slots for other screens (History, time travel FR-GIT-09):
  * - `banner`: above the article inside the content column (History's black "Old version · … · read-only" bar);
@@ -24,7 +26,7 @@ import './read.css';
  * - `rev`: images resolve at that revision;
  * - `reveal`: a checks problem to scroll to and highlight (FR-CHECK-06/07, the page screen's "go to problem").
  *
- * Mod+F finds text on the page (F49, `ReadFind`), here and in History's old versions.
+ * Mod+F finds text on the page (`ReadFind`), here and in History's old versions.
  */
 export interface ReadLayoutProps {
   readonly result: RenderResult;
@@ -73,6 +75,8 @@ export function ReadLayout({
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLElement | null>(null);
   const article = useRef<HTMLElement>(null);
+  // The article as state too: the page width dividers follow its edges.
+  const [articleEl, setArticleEl] = useState<HTMLElement | null>(null);
   const handle = useRef<CommitHandle | null>(null);
   const [version, setVersion] = useState(0);
   const revealed = useRef<{ readonly nonce: number; clear(): void } | null>(null);
@@ -144,11 +148,19 @@ export function ReadLayout({
         <div className="ge-read__pane">
           {/* Focusable from code only: after find closes, the arrow keys and Page Down scroll the page. */}
           <div ref={scroller} className="ge-read__scroller" data-testid="read-scroller" tabIndex={-1}>
-            <article ref={article} className="ge-read__article">
+            <article
+              ref={(el) => {
+                article.current = el;
+                setArticleEl(el);
+              }}
+              className="ge-read__article"
+            >
               <PropertiesRow frontMatter={result.frontMatter} {...(propertiesOpen ? { defaultOpen: true } : {})} />
               <Rendered result={result} path={path} rev={rev ?? null} target={target ?? null} onCommit={onCommit} onAnchor={(id) => spy.pin(id)} viewDiagrams />
             </article>
           </div>
+          {/* The article's `max-width: calc(100% - 48px)` is zoomed with it (text size): 24 px a side at 100 %. */}
+          <ContentWidthResizers column={articleEl} room={(parent, zoom) => parent / zoom - 48} />
           <ReadFind article={article} scroller={scroller} />
         </div>
         <span className="ge-visually-hidden" aria-live="polite" aria-atomic="true" data-testid="read-announcer">

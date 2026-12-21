@@ -1,12 +1,14 @@
 import { basename, comparePathKey, Emitter, GitEditError, ValueStore, isGitEditError, type EventSource, type RelPath } from '@gitedit/platform';
-import { DEFAULT_ENCODING, diffToEdit, mapEncoding, type TextEdit } from '@gitedit/text';
+import { DEFAULT_ENCODING, diffToEdit, mapEncoding, type TextEdit, shortOid } from '@gitedit/text';
 import type { MermaidRenderer, MermaidRenderRequest, MermaidRenderResult } from '@gitedit/render';
 import { createMermaidHost } from '@gitedit/render/dom';
+import { markdownRefusalMessage } from '@gitedit/markdown';
 import { nodeIdForPath, type LinkTarget } from '@gitedit/workspace';
 import type { AppliedSummary, PageFile } from '../../workers/api';
 import type { LinkTargetView, PageDiffView, PageDraftCompareView, PageDraftView, PageEditSession, PageService, PageView, TextDiffRequest } from '../types';
 import type { RealContext } from './context';
 import { assetToken, versionedAssetUrl } from '../assetVersions';
+import { plainPageRender } from '../plainPage';
 import { RealPageSession, fileInfoOf, type CarriedEdits, type UnwrittenMove } from './session';
 import { crumbsOf } from './workspace';
 import { docsRel } from './gitHost';
@@ -26,10 +28,9 @@ export interface PagesModule {
   /** The HEAD commit as the git state sees it (set once the git module exists); keys the "Last change" cache. */
   setHeadSource(head: () => string | null): void;
   /**
-   * The files git reports as conflicted (unmerged paths, set once the git module exists): Read, the preview and the
-   * editor count their lone or unclosed marker lines as git's (FR-GIT-03, FR-GIT-07).
+   * git's conflicted files now (unmerged paths, set once the git module exists) and a subscription to their changes:
+   * Read, the preview and the open editors count their lone or unclosed marker lines as git's (FR-GIT-03, FR-GIT-07).
    */
-  /** git's conflicted files now, and a subscription to their changes (the open editors follow, FR-GIT-03). */
   setConflictedSource(conflicted: () => readonly RelPath[], changes: (listener: () => void) => () => void): void;
 }
 
@@ -288,13 +289,15 @@ export function createPagesModule(ctx: RealContext): PagesModule {
     if (taken && !taken.closedForGood) {
       if (taken.closed) taken.revive();
       else taken.retain();
+      await taken.checkMarkdown();
       return taken;
     }
     const disk = await ws.readPage(path);
     if (disk.undecodable)
       throw new GitEditError('ENCODING_UNSUPPORTED', 'This file is not UTF-8 or UTF-16 text, so it can only be read.', { details: { path } });
     const s = register(path, disk);
-    await ws.trackOpen(path, { oid: disk.oid });
+    // #186: the editor is created for the session's text; a page the parser must not be given opens in Source.
+    await Promise.all([ws.trackOpen(path, { oid: disk.oid }), s.checkMarkdown()]);
     return s;
   };
 
@@ -357,10 +360,16 @@ export function createPagesModule(ctx: RealContext): PagesModule {
       const file =
         open && oid !== null ? { text: open.text, encoding: open.encoding, oid, readOnlyReason: open.state.get().readOnlyReason } : await ws.readPage(path);
       if (o?.signal?.aborted) throw new GitEditError('CANCELLED', 'The page view was cancelled.');
-      const rendered = await md.render(
-        { path, text: file.text, rev: null, theme: ctx.theme.get(), variant: 'page', ...(await sizeP) },
-        o?.signal ? { signal: o.signal } : undefined,
-      );
+      // #186: a page the Markdown parser must not be given (past its length, nesting or time limit in the parse
+      // worker) is shown as its text; the markdown worker never gets it.
+      const refusal = await ctx.pages.check(file.text);
+      if (o?.signal?.aborted) throw new GitEditError('CANCELLED', 'The page view was cancelled.');
+      const rendered = refusal
+        ? plainPageRender(path, file.text)
+        : await md.render(
+            { path, text: file.text, rev: null, theme: ctx.theme.get(), variant: 'page', ...(await sizeP) },
+            o?.signal ? { signal: o.signal } : undefined,
+          );
       const last = await lastP;
       const id = nodeIdForPath(tree, path);
       const node = id ? tree.nodes.get(id) : undefined;
@@ -372,13 +381,14 @@ export function createPagesModule(ctx: RealContext): PagesModule {
         breadcrumbs: crumbsOf(tree, path),
         gitStatus: node?.status ?? null,
         lastCommit: last
-          ? { kind: 'commit', date: last.date, sha: last.sha, shortSha: last.sha.slice(0, 7), subject: last.subject, authorName: last.authorName }
+          ? { kind: 'commit', date: last.date, sha: last.sha, shortSha: shortOid(last.sha), subject: last.subject, authorName: last.authorName }
           : null,
         hasPreviousVersion: last !== null,
         fileInfo: fileInfoOf(file.encoding),
         rendered,
         oid: file.oid,
         readOnlyReason: file.readOnlyReason,
+        tooComplex: refusal ? markdownRefusalMessage(refusal) : null,
       };
     },
     async render(request) {
@@ -479,7 +489,7 @@ export function createPagesModule(ctx: RealContext): PagesModule {
         path,
         pathAtRevision: rev.pathAtRevision,
         sha: rev.commit.sha,
-        shortSha: rev.commit.sha.slice(0, 7),
+        shortSha: shortOid(rev.commit.sha),
         date: rev.commit.date,
         subject: rev.commit.subject,
         authorName: rev.commit.authorName,
@@ -490,12 +500,12 @@ export function createPagesModule(ctx: RealContext): PagesModule {
       };
     },
     async downloadImage() {
-      // Composed in index.ts: needs the workspace service's asset plan (F15).
-      throw new GitEditError('INTERNAL', 'downloadImage is wired by createRealServices.');
+      // Composed in index.ts: needs the workspace service's asset plan.
+      throw new GitEditError('INTERNAL', 'downloadImage is wired by composeRealServices.');
     },
     async restoreRevision() {
-      // Replaced in createRealServices: restore is a planned WorkspaceEdit (preview, undo) through the workspace service.
-      throw new GitEditError('INTERNAL', 'restoreRevision is wired by createRealServices.');
+      // Replaced in composeRealServices: restore is a planned WorkspaceEdit (preview, undo) through the workspace service.
+      throw new GitEditError('INTERNAL', 'restoreRevision is wired by composeRealServices.');
     },
     drafts: draftViews,
     async listDrafts() {

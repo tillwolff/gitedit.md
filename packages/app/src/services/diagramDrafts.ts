@@ -14,7 +14,7 @@ import type { DiagramDraft, DiagramDraftTarget, DiagramDraftView, RepoPath } fro
  * (`diagram-drafts/<repoId>/<hash of id>`, under Electron `userData`, never in the repository), the mock keeps them in
  * memory (or `sessionStorage` in dev:web). Page drafts stay in the `DraftStore`; the two never share keys.
  */
-export interface DiagramDraftBackend {
+interface DiagramDraftBackend {
   list(repoId: string): Promise<readonly DiagramDraft[]>;
   get(repoId: string, id: string): Promise<DiagramDraft | undefined>;
   delete(repoId: string, id: string): Promise<void>;
@@ -30,7 +30,7 @@ export function diagramDraftPath(target: DiagramDraftTarget): RepoPath {
   return target.kind === 'new' ? target.page : target.path;
 }
 
-export interface DiagramDrafts {
+interface DiagramDrafts {
   readonly drafts: Observable<readonly DiagramDraftView[]>;
   list(): Promise<readonly DiagramDraftView[]>;
   get(id: string): Promise<DiagramDraft | null>;
@@ -39,7 +39,7 @@ export interface DiagramDrafts {
   refresh(): Promise<void>;
 }
 
-export interface DiagramDraftsOptions {
+interface DiagramDraftsOptions {
   readonly backend: DiagramDraftBackend;
   /** The open repository (`null`: none). */
   readonly repoId: () => string | null;
@@ -112,7 +112,7 @@ export function isDiagramDraft(v: unknown): v is DiagramDraft {
 }
 
 /** Key prefix of a repository's diagram drafts in the app data store. */
-export const DIAGRAM_DRAFT_PREFIX = 'diagram-drafts/';
+const DIAGRAM_DRAFT_PREFIX = 'diagram-drafts/';
 
 /**
  * Diagram drafts in the app data store (desktop: one JSON file per key under `userData/kv`, as earlier versions wrote

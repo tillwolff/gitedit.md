@@ -1,8 +1,9 @@
 import { GitEditError, isGitEditError } from '@gitedit/platform';
+import { done, request } from './idb-util';
 
 /**
- * Secrets at rest in the browser (D-60; web plan: "Sign-in, secrets"): the web app's sign-in tokens, encrypted with a
- * **non-extractable** AES-GCM key that lives in IndexedDB next to them. What the key adds is limited (F58 review, T2):
+ * Secrets at rest in the browser (D-60): the web app's sign-in tokens, encrypted with a
+ * **non-extractable** AES-GCM key that lives in IndexedDB next to them. What the key adds is limited:
  * no script can read its bytes (`exportKey` refuses), so a token is never plain text in what script can dump. It does
  * not protect the browser's files: the browser stores the key's bytes in the same profile (Chromium in its IndexedDB
  * files), so whoever can copy the profile can decrypt the tokens, and script on this origin can use the key (XSS stays
@@ -27,7 +28,7 @@ export interface SecretStore {
   close(): void;
 }
 
-export const SECRETS_IDB_NAME = 'gitedit-secrets';
+const SECRETS_IDB_NAME = 'gitedit-secrets';
 const VERSION = 1;
 const KEYS = 'keys';
 const SECRETS = 'secrets';
@@ -52,21 +53,6 @@ interface SecretRecord {
   readonly v: 1;
   readonly iv: Uint8Array;
   readonly data: ArrayBuffer;
-}
-
-function request<T>(r: IDBRequest<T>): Promise<T> {
-  return new Promise((resolve, reject) => {
-    r.onsuccess = () => resolve(r.result);
-    r.onerror = () => reject(r.error);
-  });
-}
-
-function done(tx: IDBTransaction): Promise<void> {
-  return new Promise((resolve, reject) => {
-    tx.oncomplete = () => resolve();
-    tx.onabort = () => reject(tx.error ?? new DOMException('The transaction was aborted.', 'AbortError'));
-    tx.onerror = () => reject(tx.error);
-  });
 }
 
 const storeError = (e: unknown, what: string) =>

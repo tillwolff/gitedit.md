@@ -24,7 +24,7 @@ export const SPELL_NOCAP = 1 << 3;
 export const SPELL_INITCAP = 1 << 4;
 export const SPELL_ORIGCAP = 1 << 5;
 export const SPELL_WARN = 1 << 6;
-export const SPELL_COMPOUND_2 = 1 << 7;
+const SPELL_COMPOUND_2 = 1 << 7;
 
 export interface SpellInfo {
   v: number;
@@ -34,7 +34,7 @@ export interface SpellInfo {
 const MAX_WORDNUM = 100;
 
 /** Upper bound for split attempts in one top-level compound check. */
-export const COMPOUND_STEP_BUDGET = 50_000;
+const COMPOUND_STEP_BUDGET = 50_000;
 
 interface CompoundRun {
   readonly info: SpellInfo;
@@ -47,7 +47,7 @@ interface CompoundRun {
 }
 
 /** UTF-16 offsets of the code point boundaries of `s` (`[0, …, s.length]`). */
-function boundaries(s: string): number[] {
+export function boundaries(s: string): number[] {
   const out: number[] = [0];
   for (let i = 0; i < s.length; i++) {
     const c = s.charCodeAt(i);

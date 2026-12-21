@@ -112,14 +112,3 @@ export interface RuleInfo {
   /** Runs only in some runs: `all-pages` (needs every page), `network` (opt-in external link check). */
   readonly needs?: 'all-pages' | 'network';
 }
-
-/** Category labels in the app's words (Problems panel category select). */
-export const CATEGORY_LABELS: Readonly<Record<Category, string>> = {
-  links: 'Links',
-  spelling: 'Spelling',
-  grammar: 'Grammar',
-  structure: 'Structure',
-  accessibility: 'Accessibility',
-  leftovers: 'Leftovers',
-  safety: 'Safety',
-};
