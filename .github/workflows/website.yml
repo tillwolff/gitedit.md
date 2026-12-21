@@ -1,0 +1,103 @@
+# The website has its own approval and Railway credential. No installer signing, tags or app deploys here (#187).
+name: Website
+
+on:
+  push:
+    branches: [develop]
+    paths:
+      - 'apps/website/**'
+      - '!apps/website/README.md'
+      - '!apps/website/test/**'
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      refresh:
+        description: The calling app release already holds the release concurrency group.
+        type: boolean
+        default: false
+      beta-version:
+        description: The beta being published before its tag exists.
+        type: string
+        default: ''
+      release-sha:
+        description: Production release commit before its tag exists. Other runs read the latest published tag.
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+# Never acquire the caller's lock twice.
+concurrency:
+  group: ${{ inputs.refresh && format('refresh-{0}', github.run_id) || 'release' }}
+  queue: max
+
+jobs:
+  check:
+    if: inputs.refresh || github.ref == 'refs/heads/develop'
+    name: Test the website
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      source: ${{ steps.source.outputs.sha }}
+    permissions:
+      contents: read
+      deployments: read
+    steps:
+      # App releases refresh the site that the owner actually deployed. Never execute the tip of develop
+      # during a beta or production release, or silently revert a newer website (D-50).
+      - id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          REFRESH: ${{ inputs.refresh }}
+          SOURCE: ${{ github.sha }}
+        run: |
+          if [ "$REFRESH" = true ]; then
+            deployments=$(gh api --paginate "repos/$REPO/deployments?environment=website&ref=develop&per_page=100" --jq '.[] | [.id, .sha] | @tsv')
+            SOURCE=
+            while read -r id sha; do
+              [ -n "$id" ] || continue
+              states=$(gh api "repos/$REPO/deployments/$id/statuses" --jq '.[].state')
+              if grep -qx success <<< "$states"; then
+                SOURCE=$sha
+                break
+              fi
+            done <<< "$deployments"
+            [[ "$SOURCE" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Deploy the Website from develop before refreshing its downloads."; exit 1; }
+          fi
+          echo "sha=$SOURCE" >> "$GITHUB_OUTPUT"
+          echo "Website source: $SOURCE" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.source.outputs.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm vitest run --project website
+      - run: pnpm --filter @gitedit/e2e exec playwright install --with-deps chromium
+      - run: pnpm e2e:website
+
+  deploy:
+    needs: check
+    name: Deploy website from ${{ needs.check.outputs.source }}
+    environment: website
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.check.outputs.source }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - uses: ./.github/actions/railway-cli
+      - name: Deploy the tested site with both channels' downloads and smoke-test the live feeds
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+          RAILWAY_API_TOKEN: ${{ secrets.RAILWAY_API_TOKEN }}
+          RAILWAY_PROJECT_ID: ${{ secrets.RAILWAY_PROJECT_ID }}
+          VITE_WEB_APP_URL: ${{ vars.WEB_APP_URL }}
+          VITE_WEB_DEMO_URL: ${{ vars.WEB_DEMO_URL }}
+          GITEDIT_BETA_VERSION: ${{ inputs.beta-version }}
+          GITEDIT_RELEASE_SHA: ${{ inputs.release-sha }}
+        run: pnpm ship:website --any-branch --skip-checks

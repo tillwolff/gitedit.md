@@ -52,10 +52,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - name: Apply the release commit (version from "## Next", newest published version from the update feed)
-        run: pnpm release:commit apply
+      - name: Preview the version and compile the release notes
+        env:
+          RELEASE_MAJOR: ${{ github.head_ref == 'beta' && vars.RELEASE_MAJOR || '' }}
+        run: pnpm release:commit apply --base HEAD^1
       - name: The website's tests and build with the released notes
         run: |
           pnpm vitest run --project website

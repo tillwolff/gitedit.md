@@ -3,7 +3,7 @@
 // repository variable WEB_DEPLOY is `true` (D-47); from a maintainer's machine it is the fallback. docs/RELEASING.md
 // "The web app and the relay" is the process around it.
 //
-//   pnpm ship:web --channel beta   the beta's services (web-beta, relay-beta, web-beta-sandbox); production: web, relay, web-sandbox
+//   pnpm ship:web --channel beta --version <desktop-beta>   the beta's services (web-beta, relay-beta, web-beta-sandbox)
 //   --dry-run       builds and stages both images, changing nothing on Railway
 //   --skip-checks   without the test suites
 //   --allow-dirty   deploy uncommitted changes
@@ -43,12 +43,12 @@ import {
   serviceDomain,
   waitForDeployment,
 } from './lib/railway.mjs';
-import { BASE_BRANCHES, CHANNELS } from './lib/release.mjs';
-import { checkNode, fail, gitState, pnpm, root, runMain, stepper } from './lib/run.mjs';
+import { BASE_BRANCHES, CHANNELS, isChannelVersion } from './lib/release.mjs';
+import { checkNode, desktopVersion, fail, gitState, pnpm, root, runMain, stepper } from './lib/run.mjs';
 import { ensureTestsPass, seconds } from './lib/tests.mjs';
 import { checkRelay, sandboxProblems, WEB_SERVICES, webHeaderProblems } from './lib/web-deploy.mjs';
 
-const USAGE = 'pnpm ship:web --channel production|beta [--dry-run] [--skip-checks] [--allow-dirty] [--any-branch]';
+const USAGE = 'pnpm ship:web --channel production|beta [--version <desktop-beta>] [--dry-run] [--skip-checks] [--allow-dirty] [--any-branch]';
 const NAMES = { production: 'GitEdit.md on the web', beta: 'GitEdit.md Beta on the web' };
 
 /** What each image copies (apps/relay/.dockerignore, the web app's Dockerfile). */
@@ -91,12 +91,13 @@ async function eventually(check) {
 }
 
 /** The start page (with its security headers), the demo and the service worker answer. */
-async function smokeTestWeb(origin, relayUrl, sandboxOrigin, commit) {
+async function smokeTestWeb(origin, relayUrl, sandboxOrigin, commit, version) {
   // The deployed build names the commit it was made from (F58: the app links its source, `pnpm verify:web` rebuilds it).
   const info = await (await fetch(`${origin}/build.json`)).json().catch(() => null);
   if (info?.app !== 'GitEdit.md' || info.commit !== commit)
     fail(`${origin}/build.json names commit ${info?.commit ?? 'none'}, not the deployed ${commit ?? 'none (uncommitted changes)'}.`);
-  console.log(`[ship:web] ${origin}/build.json: commit ${commit?.slice(0, 7) ?? 'none (uncommitted changes)'}`);
+  if (info.version !== version) fail(`${origin}/build.json does not match desktop version ${version}.`);
+  console.log(`[ship:web] ${origin}/build.json: ${version}, commit ${commit?.slice(0, 7) ?? 'none (uncommitted changes)'}`);
   for (const path of ['/', '/demo', '/sw.js']) {
     const response = await fetch(origin + path);
     await response.body?.cancel();
@@ -114,6 +115,7 @@ async function main() {
   const { values } = parseArgs({
     options: {
       channel: { type: 'string' },
+      version: { type: 'string' },
       'dry-run': { type: 'boolean', default: false },
       'skip-checks': { type: 'boolean', default: false },
       'allow-dirty': { type: 'boolean', default: false },
@@ -122,6 +124,9 @@ async function main() {
   });
   const { channel } = values;
   if (!CHANNELS.includes(channel)) fail(`Name the release channel. Usage: ${USAGE}`);
+  if (channel === 'production' && values.version !== undefined) fail('Production uses the desktop package version. Omit --version.');
+  const version = channel === 'beta' ? values.version : await desktopVersion();
+  if (!isChannelVersion(channel, version)) fail(`Use the desktop beta version. Usage: ${USAGE}`);
   const dryRun = values['dry-run'];
   const services = WEB_SERVICES[channel];
   await checkNode();
@@ -236,6 +241,7 @@ async function main() {
       VITE_RELAY_URL: relayUrl,
       VITE_SANDBOX_ORIGIN: sandboxOrigin,
       VITE_CHANNEL: channel,
+      ...(channel === 'beta' ? { VITE_BETA_VERSION: version } : {}),
       ...(sourceCommit ? { GITEDIT_SOURCE_COMMIT: sourceCommit } : {}),
     },
   });
@@ -250,7 +256,7 @@ async function main() {
   } finally {
     if (!dryRun) await rm(webStage, { recursive: true, force: true });
   }
-  await eventually(() => smokeTestWeb(webOrigin, relayUrl, sandboxOrigin, sourceCommit));
+  await eventually(() => smokeTestWeb(webOrigin, relayUrl, sandboxOrigin, sourceCommit, version));
   console.log(`\n[ship:web] ${NAMES[channel]} done in ${seconds(Date.now() - started)}: ${webOrigin} (relay ${relayUrl}, sandbox ${sandboxOrigin})`);
 }
 

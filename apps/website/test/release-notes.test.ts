@@ -149,8 +149,8 @@ describe('compareVersions', () => {
 describe('docs/RELEASE_NOTES.md', () => {
   const releases = parseReleaseNotes(releaseNotes);
 
-  it('starts with Next and lists every version back to 0.1.0', () => {
-    expect(releases[0]?.version).toBeNull();
+  it('keeps Next empty for the fragment workflow (#187) and lists every version back to 0.1.0', () => {
+    expect(releases[0]).toEqual({ version: null, date: null, summary: '', groups: [] });
     expect(releases.at(-1)?.version).toBe('0.1.0');
   });
 

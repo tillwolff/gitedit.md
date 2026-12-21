@@ -192,8 +192,15 @@ function domFreeAliases() {
 /** Files the React Compiler (Babel) runs on: only the packages with React components and hooks, and this app's entry. */
 const REACT_COMPILER_INCLUDE = [/[\\/]packages[\\/](app|ui)[\\/]src[\\/].*\.tsx?$/, /[\\/]apps[\\/]web[\\/]src[\\/].*\.tsx$/];
 
-/** The app's version: the desktop app's (`apps/desktop/package.json`), as both ship from one release (D-29). */
-const APP_VERSION = (JSON.parse(readFileSync(fileURLToPath(new URL('../desktop/package.json', import.meta.url)), 'utf8')) as { version: string }).version;
+/** Desktop commits production versions only. A beta shares its installer's build-time version (#187). */
+export function appVersion(env: Readonly<Record<string, string | undefined>>): string {
+  if (env['VITE_CHANNEL'] === 'beta') {
+    const version = env['VITE_BETA_VERSION'];
+    if (!version || !/^\d+\.\d+\.\d+-beta\.\d+$/.test(version)) throw new Error('[web] Set VITE_BETA_VERSION to the desktop beta version.');
+    return version;
+  }
+  return (JSON.parse(readFileSync(fileURLToPath(new URL('../desktop/package.json', import.meta.url)), 'utf8')) as { version: string }).version;
+}
 
 /** Variables only the Playwright suite sets: never in a channel's build (`VITE_CHANNEL`, `pnpm ship:web`), also not from an `.env` file. */
 const TEST_ONLY_ENV = ['VITE_GITEDIT_TEST_ONLY_TLS_ROOTS', 'VITE_GITEDIT_TEST_ONLY_GITHUB_ORIGIN'];
@@ -281,7 +288,7 @@ export default defineConfig(({ command, mode }) => {
   const commit = sourceCommit();
   const info: BuildInfo = {
     app: 'GitEdit.md',
-    version: APP_VERSION,
+    version: appVersion(process.env),
     commit,
     relayUrl: process.env['VITE_RELAY_URL'] ?? null,
     channel: process.env['VITE_CHANNEL'] ?? null,
@@ -290,7 +297,7 @@ export default defineConfig(({ command, mode }) => {
   return {
     resolve: command === 'serve' ? { alias: domFreeAliases() } : {},
     define: {
-      __GITEDIT_APP_VERSION__: JSON.stringify(APP_VERSION),
+      __GITEDIT_APP_VERSION__: JSON.stringify(info.version),
       __GITEDIT_SOURCE_COMMIT__: JSON.stringify(commit),
       __GITEDIT_GIT_ENGINE__: JSON.stringify(GIT_ENGINE),
     },

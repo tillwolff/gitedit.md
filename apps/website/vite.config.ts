@@ -9,8 +9,8 @@ import { compareVersions, parseReleaseNotes, renderReleaseNotesHtml, type Releas
 /** Dev and preview port (5317 is dev:web, 5318 the desktop renderer). */
 const WEBSITE_PORT = 5319;
 
-/** The single source of the release notes page (D-29); maintained with every pull request and release. */
-export const RELEASE_NOTES_PATH = fileURLToPath(new URL('../../docs/RELEASE_NOTES.md', import.meta.url));
+/** The single source of the release notes page (D-29); from the published commit during a website deploy (#187). */
+export const RELEASE_NOTES_PATH = process.env['GITEDIT_RELEASE_NOTES_PATH'] || fileURLToPath(new URL('../../docs/RELEASE_NOTES.md', import.meta.url));
 
 const RELEASE_NOTES_MARK = '<!-- release-notes -->';
 

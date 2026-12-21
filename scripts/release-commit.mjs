@@ -1,30 +1,15 @@
-// `pnpm release:commit` (D-47): the release commit of a production release, which the Release workflow
-// (.github/workflows/release.yml) makes on `stable` after a pull request from `beta` is merged, and the checks around
-// it. Needs no `pnpm install` and no credentials: the newest published version comes from the website's public update
-// feed (`/updates/latest.yml`). docs/RELEASING.md describes the process.
-//
-//   pnpm release:commit plan                     what the next production release does: release, reship or nothing
-//   pnpm release:commit apply [--date <day>]     writes the release commit's changes into the working tree (no commit);
-//                                                fails when there is nothing to release
+// Release planning, previews and the production release commit (D-47, #187). Bare Node, no credentials.
+//   pnpm release:commit plan [--beta] [--base <ref>] [--published <version>|none]
+//   pnpm release:commit apply [--date YYYY-MM-DD] [--base <ref>] [--published <version>|none]
 //   pnpm release:commit notes <version> [--links]
-//                                                the version's section of the release notes; with --links followed by
-//                                                a link to its downloads (the GitHub Release text)
-//   pnpm release:commit merge-notes <version> <ref>
-//                                                while <ref> (the released branch) is merged into this one: writes the
-//                                                release notes with this branch's newer "## Next" entries kept out of
-//                                                the released section (HEAD's file + <ref>'s)
-//   pnpm release:commit check-merge <version> <ref>
-//                                                fails unless the version's section reads the same here and in <ref>
-//
-//   --published <version>   the newest published production version, instead of reading the update feed ('none': none)
-//
-// In GitHub Actions `plan` and `apply` also write `action=` and `version=` to $GITHUB_OUTPUT.
-
-import { appendFile, readFile, writeFile } from 'node:fs/promises';
+// Promotions compare the merge with its first parent. Local plans compare with the current production tag.
+import { appendFile, readFile, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { WEBSITE_URL } from '../apps/desktop/src/shared/constants.ts';
-import { mergeReleaseNotes, packageJsonFor, planRelease, releaseNotesFor, releaseSection, updateInfoVersion } from './lib/release-commit.mjs';
+import { appChangedSince, appPrsWithoutNotes, changesDir, readChanges } from './lib/changes.mjs';
+import { packageJsonFor, planRelease, releaseBody, releaseNotesFor, releaseSection, updateInfoVersion } from './lib/release-commit.mjs';
+import { compareVersions, isChannelVersion, nextBetaVersion } from './lib/release.mjs';
 import { checkNode, fail, git, root, runMain } from './lib/run.mjs';
 
 const NOTES = join(root, 'docs/RELEASE_NOTES.md');
@@ -50,42 +35,62 @@ async function output(values) {
   );
 }
 
-async function plan(values) {
-  const published = await publishedVersion(values.published);
-  const [notes, packageText] = await Promise.all([readFile(NOTES, 'utf8'), readFile(PACKAGE, 'utf8')]);
-  const result = planRelease({ notes, packageVersion: JSON.parse(packageText).version, published });
-  console.log(`[release:commit] newest published: ${published ?? 'none'}; apps/desktop/package.json: ${JSON.parse(packageText).version}`);
-  return { ...result, notes, packageText };
+async function plan(values, apply) {
+  const [notes, packageText, { names, groups }] = await Promise.all([readFile(NOTES, 'utf8'), readFile(PACKAGE, 'utf8'), readChanges()]);
+  const packageVersion = JSON.parse(packageText).version;
+  const published = values.beta ? packageVersion : await publishedVersion(values.published);
+  const tags = (await git(['tag', '--list', 'v*'])).split('\n').map((tag) => tag.slice(1));
+  if (!values.beta && !values.published) {
+    const newest = tags
+      .filter((tag) => isChannelVersion('production', tag))
+      .sort(compareVersions)
+      .at(-1);
+    if (newest && newest !== published)
+      fail(`Production tag ${newest} and update feed ${published ?? 'none'} disagree. Check the last publish before continuing.`);
+  }
+  const retry = published && compareVersions(packageVersion, published) > 0;
+  const base = values.base ?? `v${packageVersion}`;
+  const appChanged = !retry && (await appChangedSince(base));
+  const { action, version, bump } = planRelease({ notes, packageVersion, published, groups, appChanged, majorTarget: process.env.RELEASE_MAJOR });
+  if (action === 'reship' && (names.length || (await git(['log', '-1', '--format=%s'])) !== `chore(desktop): release ${version}`))
+    fail(`Finish publishing the existing release commit for ${version} before merging another release.`);
+
+  const preview = values.beta && version ? nextBetaVersion(version, tags) : version;
+  const title =
+    action === 'nothing'
+      ? 'No app changes to release'
+      : action === 'reship'
+        ? `Ship ${version} again`
+        : `${values.beta ? 'Beta preview' : 'Release'} ${preview} (${bump})`;
+  const body = action === 'release' ? releaseBody(groups) : action === 'reship' ? releaseSection(notes, version) : '';
+  const review = action === 'release' ? await appPrsWithoutNotes(base) : [];
+  const reminder = review.length ? `\nCheck that these app PRs without notes are internal changes only — ${review.join(', ')}.\n` : '';
+  const summary = `## ${title}\n\n${body}\n${reminder}`;
+  console.log(summary);
+  if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, summary);
+
+  if (apply && action === 'release') {
+    const date = values.date ?? new Date().toISOString().slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) fail('--date takes YYYY-MM-DD.');
+    const nextNotes = releaseNotesFor(notes, version, date, groups);
+    const nextPackage = packageJsonFor(packageText, version);
+    await writeFile(NOTES, nextNotes);
+    await writeFile(PACKAGE, nextPackage);
+    for (const name of names) await unlink(join(changesDir, name));
+  }
+  await output({ action, version });
 }
 
 runMain('release:commit', async () => {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
-    options: { published: { type: 'string' }, date: { type: 'string' }, links: { type: 'boolean', default: false } },
+    options: { published: { type: 'string' }, date: { type: 'string' }, links: { type: 'boolean' }, beta: { type: 'boolean' }, base: { type: 'string' } },
   });
   const [command, ...args] = positionals;
   await checkNode();
-  if (command === 'plan') {
-    const { action, version, bump } = await plan(values);
-    const what = { release: `release ${version} (${bump})`, reship: `ship ${version} again (its release commit exists)`, nothing: 'nothing to release' };
-    console.log(`[release:commit] ${what[action]}`);
-    await output({ action, version });
-    return;
-  }
-  if (command === 'apply') {
-    const { action, version, notes, packageText } = await plan(values);
-    if (action === 'nothing') fail('"## Next" in docs/RELEASE_NOTES.md is empty: there is nothing to release.');
-    if (action === 'release') {
-      const date = values.date ?? new Date().toISOString().slice(0, 10);
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) fail(`--date takes YYYY-MM-DD, not ${date}.`);
-      await writeFile(NOTES, releaseNotesFor(notes, version, date));
-      await writeFile(PACKAGE, packageJsonFor(packageText, version));
-      console.log(
-        `[release:commit] ${version} (${date}): apps/desktop/package.json and docs/RELEASE_NOTES.md changed; commit them as "chore(desktop): release ${version}".`,
-      );
-    } else console.log(`[release:commit] ${version} has its release commit already; nothing changed.`);
-    await output({ action, version });
-    return;
+  if (command === 'plan' || command === 'apply') {
+    if (values.beta && command === 'apply') fail('A beta has no version commit.');
+    return plan(values, command === 'apply');
   }
   if (command === 'notes') {
     const [version] = args;
@@ -94,30 +99,5 @@ runMain('release:commit', async () => {
     if (values.links) console.log(`\n[Download GitEdit.md ${version}](${WEBSITE_URL}/release-notes#v${version}) for Windows from the website.`);
     return;
   }
-  if (command === 'merge-notes') {
-    const [version, ref] = args;
-    if (!version || !ref) fail('Usage: pnpm release:commit merge-notes <version> <ref>');
-    const [ours, theirs] = await Promise.all([git(['show', 'HEAD:docs/RELEASE_NOTES.md']), git(['show', `${ref}:docs/RELEASE_NOTES.md`])]);
-    // `git show` output comes trimmed: end the file with its newline again.
-    const { notes, kept } = mergeReleaseNotes({ ours, theirs, version });
-    await writeFile(NOTES, `${notes.trimEnd()}\n`);
-    console.log(`[release:commit] docs/RELEASE_NOTES.md merged: the section of ${version} from ${ref}; ${kept.length} newer entries stay under "## Next".`);
-    // An entry reworded after the release was cut shows up here as well; it then needs removing by hand.
-    for (const entry of kept) console.log(`[release:commit]   kept: ${entry.replaceAll('\n', ' ')}`);
-    return;
-  }
-  if (command === 'check-merge') {
-    const [version, ref] = args;
-    if (!version || !ref) fail('Usage: pnpm release:commit check-merge <version> <ref>');
-    const here = releaseSection(await readFile(NOTES, 'utf8'), version);
-    const there = releaseSection(await git(['show', `${ref}:docs/RELEASE_NOTES.md`]), version);
-    if (there === null) fail(`${ref} has no section for ${version} in docs/RELEASE_NOTES.md.`);
-    if (here !== there)
-      fail(`The section of ${version} in docs/RELEASE_NOTES.md differs from ${ref}: an entry added to "## Next" meanwhile landed in it. Merge ${ref} by hand.`);
-    console.log(`[release:commit] the section of ${version} reads the same as in ${ref}.`);
-    return;
-  }
-  fail(
-    'Usage: pnpm release:commit plan | apply [--date YYYY-MM-DD] | notes <version> [--links] | merge-notes <version> <ref> | check-merge <version> <ref> [--published <version>]',
-  );
+  fail('Usage: pnpm release:commit plan [--beta] | apply [--date YYYY-MM-DD] | notes <version> [--links]');
 });

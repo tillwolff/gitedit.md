@@ -165,6 +165,7 @@ async function main() {
     env.GITEDIT_SOURCE_COMMIT = info.commit;
     if (info.relayUrl !== null) env.VITE_RELAY_URL = info.relayUrl;
     if (info.channel !== null) env.VITE_CHANNEL = info.channel;
+    if (info.channel === 'beta') env.VITE_BETA_VERSION = info.version;
     if (info.sandboxOrigin !== null) env.VITE_SANDBOX_ORIGIN = info.sandboxOrigin;
     await pnpm(['--filter', '@gitedit/web', 'exec', 'vite', 'build', '--outDir', out, '--emptyOutDir'], { env });
 

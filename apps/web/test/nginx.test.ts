@@ -1,12 +1,20 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { TRUSTED_TYPES_POLICIES } from '@gitedit/platform-electron';
-import { assertNoTestOnlyEnv, NGINX_CONF_PATH, nginxSecurityHeaders, PREVIEW_DEFAULT_RELAY_URL, previewSandboxOrigin } from '../vite.config';
+import { appVersion, assertNoTestOnlyEnv, NGINX_CONF_PATH, nginxSecurityHeaders, PREVIEW_DEFAULT_RELAY_URL, previewSandboxOrigin } from '../vite.config';
 
 const SANDBOX = 'https://web-sandbox.example';
 import { DEFAULT_RELAY_URL } from '../src/repo/relay-url';
 
 const conf = readFileSync(NGINX_CONF_PATH, 'utf8');
+it('uses the installer version for beta builds only (#187)', () => {
+  const beta = { VITE_CHANNEL: 'beta', VITE_BETA_VERSION: '1.0.1-beta.3' };
+  expect(appVersion(beta)).toBe(beta.VITE_BETA_VERSION);
+  expect(appVersion({ ...beta, VITE_CHANNEL: 'production' })).toBe(appVersion({}));
+  expect(() => appVersion({ VITE_CHANNEL: 'beta' })).toThrow(/VITE_BETA_VERSION/);
+  expect(() => appVersion({ ...beta, VITE_BETA_VERSION: '1.0.1' })).toThrow(/VITE_BETA_VERSION/);
+});
+
 const headers = new Map(nginxSecurityHeaders(conf));
 const csp = new Map(
   (headers.get('Content-Security-Policy') ?? '')

@@ -42,7 +42,7 @@ import { appSupported, checkSupport, currentSupportEnv, hasFileStorage } from '.
 import { DemoNotLoaded, NoFileStorage, PhoneOrTablet, UnsupportedBrowser } from './Unsupported';
 import { createWebShell, pageShellEnv, type WebShell } from './web-shell';
 
-/** The app's version (apps/desktop's package.json; `vite.config.ts` `define`). */
+/** The desktop release or beta installer version, provided by vite.config.ts (#187). */
 declare const __GITEDIT_APP_VERSION__: string;
 /** The commit this build was made from, or `null` (`vite.config.ts` `define`, F58). */
 declare const __GITEDIT_SOURCE_COMMIT__: string | null;

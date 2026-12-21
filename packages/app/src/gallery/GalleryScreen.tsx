@@ -257,6 +257,7 @@ export const DESIGNED_STATES: readonly {
   },
   { board: 'SettingsAccounts', title: 'Settings · Accounts', location: { route: { screen: 'settings', section: 'accounts' }, overlay: null } },
   // Not on a board: Settings > Updates and the status bar's "Update to …" (D-35; dev:web `?updates=`).
+  { board: 'SettingsVersion', title: 'Settings · Version and release notes', location: { route: { screen: 'settings', section: 'version' }, overlay: null } },
   { board: 'SettingsUpdates', title: 'Settings · Updates · up to date', location: { route: { screen: 'settings', section: 'updates' }, overlay: null } },
   {
     board: 'SettingsUpdatesDownloading',

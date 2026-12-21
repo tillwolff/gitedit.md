@@ -1,32 +1,21 @@
 # Release notes
 
-What changed in each version of the GitEdit.md desktop app, newest first. The website's
-[release notes page](../apps/website/README.md#release-notes) is built from this file (D-29), so it is written for the
-people who use the app, not for developers.
+The [website](../apps/website/README.md#release-notes) and GitHub Releases share this history of the desktop and web apps.
 
-How to keep it (AGENTS.md "Release notes"):
+For each change users notice, add one file in `docs/changes/`, for example `search-results.fixed.md`.
+Choose a unique lowercase topic with words joined by hyphens. The suffix sets the group and the version bump.
 
-- Every pull request with a change users notice adds a bullet under `## Next`, in the group that fits:
-  `### New`, `### Improved`, `### Fixed` or `### Security`. Changes users do not notice (refactoring, tests,
-  build, deploy, docs, the website) get no entry.
-- Write for end users: what they can do now or what works better, in the app's own words (page, Edit, Read mode,
-  Commit, branch). No requirement or decision IDs, package or function names, git internals, sizes in KB or
-  timings in ms.
-- A production release renames `## Next` to `## <version> (<YYYY-MM-DD>)` and starts a new, empty `## Next` above it
-  ([docs/RELEASING.md](RELEASING.md)). Betas have no release notes: what they bring stays under `## Next`.
-- Format: a version may start with one summary paragraph; items are `- ` bullets (continuation lines indented by two
-  spaces); inline only `` `code` ``, `**bold**` and `[links](https://...)`. The website build rejects anything else.
+- `.new.md` adds a feature and raises the minor version.
+- `.improved.md`, `.fixed.md` and `.security.md` raise the patch version.
+
+Write one paragraph in the app's own words. Describe what people can do or what works better. Leave out headings,
+bullet markers, IDs, internals and metrics. You can wrap lines and use `code`, **bold** and [links](https://gitedit.md).
+Invisible technical changes, tests, documentation and website changes need no file.
+
+Leave `## Next` empty. [Production releases](RELEASING.md) collect the files, insert a dated section and remove
+the files they used. Betas leave them in place.
 
 ## Next
-
-### Fixed
-
-- The AI assistant now reads the text of PDF files in your repository. Before, it often said a PDF had no readable
-  text.
-- When the AI assistant cannot find the place on a page for a picture or diagram, it no longer leaves the file behind
-  in your repository.
-- In the web version in Firefox and Safari, a Word, Excel or PowerPoint file no longer stays loading for ever when the
-  document viewer does not start again after the page layout changes: it says the viewer did not start.
 
 ## 0.17.0 (2026-12-19)
 

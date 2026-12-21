@@ -17,6 +17,7 @@ import { SettingsErrorContext } from './rows';
 import { AppearanceSection, ChangesSection, DiagramsSection, EditingSection } from './sections';
 import { SpellingSection } from './SpellingSection';
 import { UpdatesSection } from './UpdatesSection';
+import { VersionSection } from './VersionSection';
 import './settings.css';
 
 const SECTIONS: Readonly<Record<SettingsSection, ComponentType>> = {
@@ -30,6 +31,7 @@ const SECTIONS: Readonly<Record<SettingsSection, ComponentType>> = {
   accounts: AccountsSection,
   ai: AiSection,
   updates: UpdatesSection,
+  version: VersionSection,
 };
 
 /**

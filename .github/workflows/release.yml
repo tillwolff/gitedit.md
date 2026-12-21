@@ -1,20 +1,16 @@
 # The production release (D-47): runs when a pull request into stable (from beta or increment/hotfix/*) is merged.
 # docs/RELEASING.md describes it.
 #
-#   1. Release commit: `chore(desktop): release <version>` on stable (pnpm release:commit: the version from "## Next" in
-#      docs/RELEASE_NOTES.md, the section renamed and dated). A rerun reuses it; when apps/desktop/package.json is
-#      ahead of the newest published version (an earlier release failed after its commit), that version ships again.
-#   2. Back into beta and develop (merge-back.yml): stable merged into each; the release notes are merged by
-#      `release:commit merge-notes`, so entries added to "## Next" since the release was cut stay under "## Next".
-#      Pushed only if the version's section then reads the same on both. Only released code runs: the merge uses
-#      stable's scripts on the branch's checkout, and the job that pushes with the deploy key runs only git (D-50). The Beta release workflow skips the merge into beta, so it
-#      starts no beta release.
+#   1. Release commit: one shared desktop/web version, a dated history entry and deletion of the consumed
+#      fragments (#187). A rerun reuses it. A promotion without app changes ends before the build and back-merges.
+#   2. Merge the released commit back into beta and develop (merge-back.yml, D-50). Fragments added later stay
+#      on those branches. A back-merge into beta starts no beta release.
 #   3. Build: the installer on a GitHub-hosted Windows runner, uploaded as a workflow artifact (no secrets).
 #   4. Sign (sign.yml, D-52): signs the installer on a Windows runner (if it cannot, waits for `pnpm sign:release` on
 #      the maintainer's PC), then checks that it is the built one plus a valid, timestamped signature of the release
 #      certificate.
 #   5. Publish: `pnpm ship --from` uploads the signed installers to the bucket (blockmaps and update info recomputed),
-#      deploys the website and smoke-tests it.
+#      then website.yml refreshes the approved site and smoke-tests it.
 #   6. Tag and GitHub Release: `v<version>` on the release commit, the version's section as the release text.
 #   7. Web (D-60): `pnpm ship:web` deploys the web app, its encrypted relay and its sandbox origin (services web, relay
 #      and web-sandbox) from the release commit, only while the repository variable WEB_DEPLOY is `true` (otherwise the job is skipped). After the publish
@@ -30,8 +26,8 @@
 # The deploy key (secret RELEASE_DEPLOY_KEY) may push to stable, beta and develop and create release tags without a
 # pull request, but no ruleset lets it delete or force-push a branch or move a tag (D-50). It is only used in the
 # short jobs that commit, push a merge or tag, which install nothing and run only released code (stable's). The
-# Railway token (RAILWAY_TOKEN) is only given to the publish and web deploy steps. Both are secrets of the `production` environment,
-# which only the stable branch may use.
+# production Railway token (RAILWAY_TOKEN) is only given to upload and web deployment on stable. The Website
+# workflow uses its own environment to refresh downloads.
 name: Release
 
 on:
@@ -44,11 +40,10 @@ on:
 permissions: {}
 
 # One release at a time, betas included: every deploy writes both channels' downloads into the website.
-# The release commit's own push has nothing to do: it gets a group of its own, so that it never takes the one waiting
-# place in the queue from a real release and has it cancelled.
+# Back-merges and release commits use their own group so they do not wait behind signing.
 concurrency:
   group: "${{ startsWith(github.event.head_commit.message, 'chore(desktop): release ') && format('noop-{0}', github.run_id) || 'release' }}"
-  cancel-in-progress: false
+  queue: max
 
 jobs:
   commit:
@@ -75,6 +70,7 @@ jobs:
       - id: commit
         env:
           MERGED: ${{ github.sha }}
+          RELEASE_MAJOR: ${{ vars.RELEASE_MAJOR }}
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
@@ -91,20 +87,27 @@ jobs:
             echo "::error::stable is at ${head:0:7}, past ${MERGED:0:7}: the run of the newer merge releases it."
             exit 1
           fi
-          node scripts/release-commit.mjs apply
+          # Only promotions from beta carry the owner's major decision. A hotfix off stable stays independent.
+          base=HEAD^1
+          if [[ "$(git log -1 --format=%s)" == "chore(desktop): release "* ]]; then
+            base=HEAD # dispatch on the release commit can only reship it
+          elif ! git merge-base --is-ancestor HEAD^2 origin/beta; then
+            unset RELEASE_MAJOR
+          fi
+          node scripts/release-commit.mjs apply --base "$base"
           version=$(node -p "require('./apps/desktop/package.json').version")
           if ! git diff --quiet; then
             git commit --signoff -am "chore(desktop): release $version"
             git push origin HEAD:stable
           fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
-  # In a workflow of its own: its merge job runs stable's scripts on the branch without secrets, its push job holds the
+  # The merge is made with git without secrets. Its separate push job holds the
   # deploy key and runs only git (D-50).
   merge-into-beta:
     name: Merge stable into beta
     needs: commit
+    if: needs.commit.outputs.version != ''
     permissions:
       contents: read
     uses: ./.github/workflows/merge-back.yml
@@ -120,6 +123,7 @@ jobs:
   merge-into-develop:
     name: Merge stable into develop
     needs: commit
+    if: needs.commit.outputs.version != ''
     permissions:
       contents: read
     uses: ./.github/workflows/merge-back.yml
@@ -135,6 +139,7 @@ jobs:
   build:
     name: Build the Windows installer
     needs: commit
+    if: needs.commit.outputs.version != ''
     runs-on: windows-2025
     timeout-minutes: 60
     permissions:
@@ -174,6 +179,7 @@ jobs:
   store:
     name: Build the Microsoft Store packages
     needs: commit
+    if: needs.commit.outputs.version != ''
     runs-on: windows-2025
     timeout-minutes: 60
     permissions:
@@ -239,8 +245,8 @@ jobs:
           MS_STORE_CLIENT_SECRET: ${{ secrets.MS_STORE_CLIENT_SECRET }}
         run: node scripts/store-submit.mjs --dir store-out
 
-  publish:
-    name: Publish
+  upload:
+    name: Upload signed installers
     needs: [commit, sign]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -258,15 +264,26 @@ jobs:
         with:
           artifact-ids: ${{ needs.sign.outputs.artifact-id }}
           path: ship-out
-      - name: Upload, deploy the website, smoke test
+      - name: Upload the signed installers and update the manifest
         env:
+          VITE_WEB_APP_URL: ${{ vars.WEB_APP_URL }}
+          VITE_WEB_DEMO_URL: ${{ vars.WEB_DEMO_URL }}
           RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
           RAILWAY_API_TOKEN: ${{ secrets.RAILWAY_API_TOKEN }}
           RAILWAY_PROJECT_ID: ${{ secrets.RAILWAY_PROJECT_ID }}
-          # The website's links to the web app and its demo (apps/website README "Configuration"); empty: "Coming soon".
-          VITE_WEB_APP_URL: ${{ vars.WEB_APP_URL }}
-          VITE_WEB_DEMO_URL: ${{ vars.WEB_DEMO_URL }}
-        run: pnpm ship --channel production --from ship-out --any-branch --no-tag
+        run: pnpm ship --channel production --from ship-out --any-branch --no-tag --upload-only
+
+  publish:
+    name: Refresh downloads and feeds
+    needs: [commit, upload]
+    permissions:
+      contents: read
+      deployments: read
+    uses: ./.github/workflows/website.yml
+    secrets: inherit
+    with:
+      refresh: true
+      release-sha: ${{ needs.commit.outputs.sha }}
 
   web:
     name: Deploy the web app and the relay

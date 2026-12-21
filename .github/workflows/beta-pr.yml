@@ -39,20 +39,41 @@ jobs:
     # its own (no repository secrets, no environment), so this passes nothing else.
     secrets: inherit
 
+  preview:
+    name: Beta version and release notes
+    if: >-
+      github.event.pull_request.user.login == github.repository_owner &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'develop'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - env:
+          RELEASE_MAJOR: ${{ vars.RELEASE_MAJOR }}
+        run: node scripts/release-commit.mjs plan --beta --base HEAD^1
+
   ready:
     name: Ready for beta
     if: always()
-    needs: [tests, live-ai]
+    needs: [tests, live-ai, preview]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Every job passed
         env:
+          PREVIEW: ${{ needs.preview.result }}
           TESTS: ${{ needs.tests.result }}
           LIVE_AI: ${{ needs.live-ai.result }}
         run: |
           echo "Tests: $TESTS, live AI checks: $LIVE_AI"
-          if [ "$TESTS" != success ] || [ "$LIVE_AI" != success ]; then
+          if [ "$PREVIEW" != success ] || [ "$TESTS" != success ] || [ "$LIVE_AI" != success ]; then
             echo "::error::Not ready for beta: a check failed (see the jobs above). Only the owner's pull request from develop runs the checks."
             exit 1
           fi
