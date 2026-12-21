@@ -20,6 +20,8 @@ import type { AppliedSummary, ChecksWorkerApi, ChecksWorkerEvents, MarkdownWorke
 import { toAppErrorView } from '../errors';
 import type { AppErrorView, AppNotification, Invalidation, TaskView, UserSettings } from '../types';
 import type { RealServicesDeps } from './deps';
+import { guardMarkdownWorker } from './guardedMarkdown';
+import { localPageParser, type PageParser } from '../../workers/parseGuard';
 import { DEFAULT_AI_SETTINGS } from '../aiDefaults';
 import { ChangeMarks } from '../changeMarks';
 import { AssetVersionStore } from '../assetVersions';
@@ -49,6 +51,11 @@ export interface RealContext {
   readonly appData: AppDataStore;
   readonly workspaceWorker: RemoteApi<WorkspaceWorkerApi>;
   readonly markdownWorker: RemoteApi<MarkdownWorkerApi>;
+  /**
+   * The main thread's parse guard (R3-15, #186): a page is checked here before this thread parses it (the editor) or
+   * hands it to the markdown worker (`markdownWorker` checks every page it is asked to parse).
+   */
+  readonly pages: PageParser;
   /** The checks worker (D-33): runs, suggestions, `checkText`; wait for {@link RealContext.ready} first. */
   readonly checksWorker: RemoteApi<ChecksWorkerApi>;
   /** Subscribes to a checks worker event (`checks-progress`). */
@@ -179,6 +186,7 @@ export const OWN_OPERATION_MAX_MS = 10_000;
 
 export function createRealContext(deps: RealServicesDeps): RealContext {
   const appData = deps.appData ?? createHostAppData(deps.host);
+  const pages = deps.pages ?? localPageParser();
   const onError = deps.onError ?? ((err: unknown) => console.error('[gitedit] services', err));
   const notifications = new Emitter<AppNotification>();
   const invalidations = new Emitter<Invalidation>();
@@ -402,7 +410,8 @@ export function createRealContext(deps: RealServicesDeps): RealContext {
     host: deps.host,
     appData,
     workspaceWorker: ws.remote,
-    markdownWorker: deps.workers.markdown.remote,
+    markdownWorker: guardMarkdownWorker(deps.workers.markdown.remote, pages),
+    pages,
     checksWorker: deps.workers.checks.remote,
     onChecksEvent: (event, listener) => deps.workers.checks.on(event, listener),
     onWorkspaceEvent: (event, listener) => ws.on(event, listener),

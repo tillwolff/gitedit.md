@@ -19,6 +19,7 @@ paste) and FR-ASSET-11 (strategy migration).**
 | `src/watch.ts` | `WorkspaceChange`, `createEchoRegistry` (suppresses our own writes: a page write's entry lives while the write runs and 5 s after it, and an apply's or undo's entries until it ended (`hold`), however slow the disk), `createWatchPipeline`, `decideOpenFileReaction` (an open file `changed` on disk, with its blob OID, or `deleted`; the app takes the change, D-36; a file another program holds for a moment is not deleted) |
 | `src/drafts.ts` | `DraftService`, `DraftRecovery`, `createDraftService`: the drafts earlier versions kept (nothing writes drafts since D-36, and writing a page leaves them alone): 3-way `reconcile`, `discard`, `list` with each draft's base blob for the recovery review (D-28) |
 | `src/workspace.ts` | `Workspace` (the worker-side facade), `GitPort`, `WorkspacePorts`, `OpenedFile`, `SaveResult`, `FolderIndexData`, `QuickOpenItem`, `DocsRootCandidate`, `DocsRootPreview`, `openWorkspace`, `listDocsRootCandidates`, `previewDocsRoot` |
+| `src/pageReader.ts` | `PageReader` (a page's `PageStructure` for the indexes and page edits, refused past the parser's limits; R3-15, #186), `localPageReader` |
 | `src/testing.ts` | `buildTreeSnapshotFromSpec` (tests and mocks) |
 
 Invariants: every file write goes through `@gitedit/text` `encode()` (except the `write` op, which replaces a file's
@@ -147,9 +148,15 @@ there is bounded:
   lines before the first other line**. A refused front matter gives the tree no values, as an invalid one always
   did, so the page is listed by its heading or file name.
 - **The link index** (`indexLinks` in `src/core/workspaceImpl.ts`) reads whole pages. A page the Markdown parser
-  throws on (it runs out of stack on thousands of nested quotes, R3-15) is in the index without links and headings,
+  throws on (it runs out of stack on thousands of nested quotes) is in the index without links and headings,
   and the pages after it are indexed all the same: one such page ended the pass before, and the app's worker waited
   30 s for the pages the pass had not reached.
+- **Every reader of a whole page** (the link index, link rewrites and title changes of page edits, the links of a
+  written page) asks a `PageReader` (`src/pageReader.ts`, `OpenWorkspaceOptions.pageReader`) for its structure. The
+  app's reader parses in a worker that is ended when a page takes too long (R3-15, #186); the default,
+  `localPageReader()`, parses in the calling thread within the length and nesting limits of `@gitedit/markdown`. A
+  refused page is indexed like a throwing one, and a page edit that would rewrite its links warns that they were not
+  checked or updated.
 
 ## Layering
 

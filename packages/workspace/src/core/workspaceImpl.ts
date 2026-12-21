@@ -11,7 +11,8 @@ import {
   type RelPath,
 } from '@gitedit/platform';
 import { DEFAULT_ENCODING, encode, gitBlobOid, tryDecode } from '@gitedit/text';
-import { parse as parseMarkdown, buildSourceMap } from '@gitedit/markdown';
+import type { SourceMap } from '@gitedit/markdown';
+import { localPageReader } from '../pageReader';
 import { REPO_CONFIG_PATH, type ResolvedConfig, type UserRepoOverrides } from '../config';
 import { loadResolvedConfig } from '../config/io';
 import * as editsModule from '../edits';
@@ -62,6 +63,7 @@ export async function openWorkspaceImpl(ports: WorkspacePorts, options: OpenWork
   disposables.add(openFileReactions);
   const drafts = createDraftService(appData.drafts, repoId);
   const links = options.linkIndex ?? lazyLinkIndex();
+  const pageReader = options.pageReader ?? localPageReader();
 
   const profileOf = (c: ResolvedConfig) => ({ titleSource: c.repo.pages.titleSource, orderKey: c.repo.pages.orderKey });
   let cache = new PageMetaCache(appData, metaCacheKey(repoId), profileOf(configStore.get()));
@@ -432,13 +434,15 @@ export async function openWorkspaceImpl(ports: WorkspacePorts, options: OpenWork
           const text = tryDecode(bytes)?.text;
           if (text === undefined) continue;
           try {
-            links.update(path, buildSourceMap(parseMarkdown(text)));
+            links.update(path, (await pageReader.read(text, path)).map);
           } catch (err) {
             if (isGitEditError(err, 'NOT_IMPLEMENTED')) throw err;
-            // A page the Markdown parser cannot read (it runs out of stack on thousands of nested quotes, R3-15) is
-            // in the index without links and headings, and the pages after it are indexed all the same (R3-14):
-            // one page ended the pass before, and whoever waits for the index waited for the pages after it.
-            links.update(path, buildSourceMap(parseMarkdown('')));
+            if (disposed) break;
+            // A page the Markdown parser cannot read within its limits (it runs out of stack on thousands of nested
+            // quotes, or takes longer than its time limit in the reader's worker: R3-15, #186) is in the index without
+            // links and headings, and the pages after it are indexed all the same (R3-14): one page ended the pass
+            // before, and whoever waits for the index waited for the pages after it.
+            links.update(path, EMPTY_SOURCE_MAP);
             onError(err);
           }
         }
@@ -453,7 +457,7 @@ export async function openWorkspaceImpl(ports: WorkspacePorts, options: OpenWork
   void initial.then(() => indexLinks()).catch(() => {});
 
   // --- applier ----------------------------------------------------------------------------------------------
-  const applierDeps: EditApplierDeps = { repoId, fs, git, appData, echoes, links, tree: () => tree.get(), config: () => configStore.get() };
+  const applierDeps: EditApplierDeps = { repoId, fs, git, appData, echoes, links, tree: () => tree.get(), config: () => configStore.get(), pages: pageReader };
   let applier: EditApplier | null = null;
   const getApplier = (): EditApplier => {
     if (applier) return applier;
@@ -497,6 +501,7 @@ export async function openWorkspaceImpl(ports: WorkspacePorts, options: OpenWork
     caseSensitive: fs.caps.caseSensitive,
     now: new Date(),
     author: null,
+    pages: pageReader,
   });
 
   /** A write to a path the listing lacks: one full load lists it (a gitignored path stays unlisted, and is not loaded again). */
@@ -811,3 +816,6 @@ function lazyLinkIndex(): LinkIndex {
     },
   };
 }
+
+/** The source map of a page the reader refused: no links, definitions, headings or footnotes. */
+const EMPTY_SOURCE_MAP: SourceMap = { links: [], definitions: [], headings: [], footnotes: [] };

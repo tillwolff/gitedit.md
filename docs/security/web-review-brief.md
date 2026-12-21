@@ -17,8 +17,8 @@ our servers." Before the public relay opens, two reviews check that promise and 
 
 Nothing is deployed for the public until both are done and their findings are fixed or accepted in writing.
 
-**Update 2026-12-19:** the internal review ran in three rounds and its findings are fixed, except the open follow-up
-at the end of the findings (R3-15). The owner decided not to commission an outside review, so
+**Update 2026-12-19:** the internal review ran in three rounds and its findings are fixed; the last of them, R3-15,
+after the release, with issue #186. The owner decided not to commission an outside review, so
 the public web app and relay open with 0.17.0 on the internal review alone. The questions below stay as a brief for
 anyone who reviews it later.
 
@@ -417,7 +417,7 @@ Fixed in what a repository's own files can cost, and in the build (round 3):
   text, the first time where the parser makes no link of it (`docs/me@example.org, me@example.org`), was placed at
   the first, and typing in that paragraph printed the line anew: the text that the parser split is read once as a
   whole now, and each link gets the place where it stands in it. What the parser itself takes for a whole page is
-  the open point below (R3-15).
+  R3-15 below.
 - **A settings file of mistakes could use up the worker's memory (low, R3-16; needs write access to the
   repository; found by the last separate review of the R3-14 fix, older than it).** The `yaml` library makes an
   object for every mistake it finds, with the call stack of the place that found it, and a text can be made of
@@ -495,8 +495,35 @@ Fixed in what a repository's own files can cost, and in the build (round 3):
   the app ends at the sizes above (measured in Node with its default heap and with 2 GB). The library's uses of
   the handles were all read for this (the name of a tag, the printing of a key, the copy for a document; printing
   a whole document and copying one also walk them, and nothing in the product does either), but that nothing
-  else in YAML multiplies a text is not shown, and the fourth way was missed by that reading once; the time limit
-  of R3-15 below would cover what is left.
+  else in YAML multiplies a text is not shown, and the fourth way was missed by that reading once. The time limit
+  of R3-15 below covers what is left in a page's front matter, not in the config.
+- **A crafted page held the workspace worker and the editor for as long as the Markdown parser took (low, R3-15;
+  needs write access to the repository; found while fixing R3-14 above; issue #186).** micromark's time for one run
+  of inline text, and for some block shapes, grows with the square of its length or faster: 8,000 times `]` took
+  5.4 s, 32 KB of `[a](b (` 14 s, a quote followed by 16,000 lines without `>` 6.7 s, 10,000 nested list markers did
+  not end within two minutes, and `>` 20,000 times throws (out of stack). Every reader of a whole page called it: the
+  search and link indexes in the workspace worker (which also answers the page tree, quick open and file reads) for
+  every page when a repository opens and after every change, and on the main thread the page view, the editor, the
+  titles of pages that are not in the tree (`markdownTitle`) and the AI chat's `#` sections. No list of slow shapes
+  can be complete for a parser we do not control, so these readers ask a parse worker of their own now
+  (`packages/app/src/workers/parseGuard.ts`, `parse.worker.ts`): one page at a time, and a page that takes longer than
+  2 s plus 10 ms per KB (12 s for a megabyte; the real pages measured take about 3 ms per KB) ends the worker, which
+  starts again for the next page. Two limits come with it (`packages/markdown/src/limits.ts`): 4 million characters
+  and 128 levels of nesting. A page beyond one of them is refused for its bytes, remembered by their SHA-256 for every
+  question about them. The indexes leave it out and name it (`PARSE_ERROR` with the refusal), and the pages after it
+  are indexed all the same; moving or renaming pages says its links were not checked or updated. Read shows it as its
+  text, escaped, without the markdown worker (`services/plainPage.ts`); Edit opens it in Source only, with no visual
+  editor and no preview, under a banner that says why; a change on disk that makes an open page too complex is
+  checked before the editor gets it; renders, diffs and merges of such a text are refused before they reach the
+  markdown worker (`services/real/guardedMarkdown.ts`). The workspace worker starts its own parse worker for the
+  indexes and the page edits, and the main thread one for the rest. A parse worker that does not start within 10 s
+  leaves the parsing to its thread, with the limits of length and nesting but no time limit, and says so once. A
+  page's front matter is parsed with the page, so the YAML reader's time on it (R3-16, R3-17) is under the same limit.
+  Not covered: the checks worker parses every page for the checks without a time limit (it holds the problems list,
+  not the editor or the indexes); the front matter that the main thread reads when a check rule is turned off
+  (`readFrontMatter` in `services/real/checks.ts`; YAML only, bounded as R3-16 and R3-17 say); `.gitedit/config.yml`
+  (YAML, up to 11 s for a megabyte in the workspace worker, R3-16); and `listPageTemplates`, which the app does not
+  call.
 - **The built-in English dictionary of the web build (low; needs write access to the build machine's files or its
   cache).** The web build checked the 29 served dictionaries against their pinned size and SHA-256 but bundled
   `packages/spell/vendor/en-US` as it lay there, and CI restores that folder from a cache. The build now checks these
@@ -512,32 +539,6 @@ Fixed in what a repository's own files can cost, and in the build (round 3):
   public origin. The web app now passes `gallery={false}`: the address leads to the start page.
 
 Open, as a follow-up (low; does not block the beta):
-
-- Round 3, low (R3-15; found while fixing R3-14 above; to be built as its own piece of work after the beta, the
-  owner's decision of 2026-12-18): **the Markdown parser itself takes seconds to hours on a small page of certain
-  characters, and throws on some.** micromark's time for one run of inline text, and for some block shapes, grows with
-  the square of its length or faster. Measured for `parse()` and the source map on one page: 8,000 times `]` 5.4 s;
-  16 KB of `](` 5.2 s; 32 KB of `[a](b (` 14 s; 16 KB of `http://a.b/&a;&a;…` that ends inside a reference 24 s;
-  8 KB of `www._` 5.2 s; 32 KB of `*_` 8.3 s; a quote followed by 16,000 lines without `>` 6.7 s; 10,000 nested list
-  markers did not end within two minutes; `>` 20,000 times throws (out of stack). R3-14 bounds what the page tree
-  hands the parser (256 characters of a heading, 32 headings of a page) and holds a throwing page apart in the
-  indexes, but every reader of a whole page still calls the parser on it: the search index parses every page of a
-  repository in the workspace worker (which also answers the page tree, quick open and file reads), and so does the
-  list of page templates for their titles (`edits/templates.ts`); the editor parses the open page on the main
-  thread, and so do the titles of pages that are not in the tree (deleted pages and other revisions in the changes
-  list, the comparison and the merge: `markdownTitle` in `services/real/gitHost.ts`) and the front matter the checks
-  service reads there (`readFrontMatter` in `services/real/checks.ts`). So one page
-  somebody pushed can hold the workspace worker for as long as the parser takes, when the repository opens and
-  after every change of that page, in the released desktop app as well. It needs write access to the repository;
-  the work ends (or the page throws) and no data leaves. The fix that fits is to parse for the indexes in a worker
-  of its own that is ended when one page takes longer than a time limit, with that page left out and named; a limit
-  on nesting and on a page's size for the parser belongs to it. No list of slow shapes can be complete for a parser
-  we do not control (the lesson of the glob matcher above). The YAML library is such a parser too: its time grows
-  with the text, up to 11 s and 1.1 GB for a megabyte of the texts measured (with mistakes or without since
-  R3-16, and with `%TAG` lines or without since R3-17), which is what a megabyte of `.gitedit/config.yml` costs
-  the workspace worker each time the file is read, and a page's front matter costs the full parse as much
-  (`parse()` hands it to the YAML reader whole: up to 0.7 s for 64 KB; only the page tree bounds what it hands
-  over, to 8 KB). The same time limit would cover both.
 
 - Git: a downloaded pack's trailing checksum is not verified before it is stored, and a pack file of the same name can
   be written over; there is no limit on the size objects unpack to (a small pack can inflate to a large one; the pack

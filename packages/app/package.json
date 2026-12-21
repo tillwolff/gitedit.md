@@ -12,7 +12,8 @@
     "./styles.css": "./src/styles/app.css",
     "./workers": "./src/workers/spawn.ts",
     "./workers/api": "./src/workers/api.ts",
-    "./workers/core": "./src/workers/core.ts"
+    "./workers/core": "./src/workers/core.ts",
+    "./workers/parse": "./src/workers/parseSpawn.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

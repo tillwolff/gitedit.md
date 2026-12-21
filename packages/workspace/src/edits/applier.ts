@@ -1,5 +1,5 @@
 import { GitEditError, basename, dirname, isGitEditError, throwIfAborted, type RelPath } from '@gitedit/platform';
-import { buildSourceMap, parse } from '@gitedit/markdown';
+import { markdownRefusalOf, type SourceMap } from '@gitedit/markdown';
 import { tryDecode } from '@gitedit/text';
 import type { AppliedEdit, EditApplier, FileOp, OpenDocumentEdit, PreflightResult, WorkspaceEdit } from '../edits';
 import type { EditApplierDeps } from '../workspace';
@@ -10,6 +10,12 @@ import { diffTextEdits } from './diffEdits';
 import { editedBytes, invertEditImpl } from './invert';
 import { Journal, type JournalRecord } from './journal';
 import { isMarkdownFile, isUnderPath, mapThrough, unmapThrough } from './plan';
+import { localPageReader } from '../pageReader';
+
+/** The page reader of applier deps without one (tests, tools). */
+const fallbackReader = localPageReader();
+/** The source map of a page the reader refused. */
+const EMPTY_MAP: SourceMap = { links: [], definitions: [], headings: [], footnotes: [] };
 
 /**
  * The applier (IMPLEMENTATION 3.8 steps 1-5, NFR-05):
@@ -595,7 +601,15 @@ export function createEditApplierImpl(deps: EditApplierDeps, options: EditApplie
       const bytes = await readOrNull(p).catch(() => null);
       const text = bytes ? tryDecode(bytes)?.text : undefined;
       if (text === undefined) continue;
-      links.update(p, buildSourceMap(parse(text, { rawSyntax: 'none' })));
+      // Through the page reader, which ends a page past the parser's limits (R3-15, #186): such a page has no links.
+      const map = await (deps.pages ?? fallbackReader)
+        .read(text, p)
+        .then((s) => s.map)
+        .catch((err: unknown) => {
+          if (markdownRefusalOf(err) === null) throw err;
+          return EMPTY_MAP;
+        });
+      links.update(p, map);
     }
     writable?.updateFiles({ removed: [...removed].filter((p) => !added.has(p)), added });
   };

@@ -23,6 +23,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App, requestOpenRepository, trustedWorkerUrl } from '@gitedit/app';
 import { composeRealServices, type RealServicesComposition } from '@gitedit/app/services/real';
+import { createPageParser, spawnParseWorker } from '@gitedit/app/workers/parse';
 import type { AppServices, WindowFrameService, WindowFrameState } from '@gitedit/app/services';
 import type {
   AppHostClient,
@@ -179,6 +180,8 @@ function realServices(): RealServicesComposition {
     appData: createHostAppDataStore(host),
     workers: { workspace, markdown, checks },
     ready: workersReady,
+    // Pages are checked in a parse worker of this window before it parses them or the markdown worker does (R3-15, #186).
+    pages: createPageParser({ spawn: spawnParseWorker }),
     // The bundled draw.io webapp, served by main on its own sandbox origin (D-17, FR-DIO-08).
     drawioBase: drawioSandboxBase(DRAWIO_VERSION),
     // Its frames are their own site on their own scheme, so Chromium's site isolation runs them in a renderer process

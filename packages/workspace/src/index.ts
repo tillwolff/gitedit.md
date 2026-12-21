@@ -13,5 +13,6 @@ export * from './assets';
 export * from './watch';
 export * from './drafts';
 export * from './workspace';
+export * from './pageReader';
 export * from './testing';
 export * from './tree/public';
