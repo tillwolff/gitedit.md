@@ -62,7 +62,19 @@ describe('Settings: frame (Settings board)', () => {
       within(nav())
         .getAllByRole('button')
         .map((b) => b.textContent),
-    ).toEqual(['Appearance', 'Pages and editing', 'Spelling', 'Checks', 'Changes and compare', 'Diagrams', 'Git', 'Accounts', 'AI', 'Updates']);
+    ).toEqual([
+      'Appearance',
+      'Pages and editing',
+      'Spelling',
+      'Checks',
+      'Changes and compare',
+      'Diagrams',
+      'Git',
+      'Accounts',
+      'AI',
+      'Updates',
+      'Version and release notes',
+    ]);
     expect(
       screen.getByText('Changes apply at once and stay on this computer. Only the files marked Shared in the repository, under Checks, reach everyone else.'),
     ).toBeTruthy();
@@ -918,7 +930,18 @@ describe('Settings: Git', () => {
       within(nav())
         .getAllByRole('button')
         .map((b) => b.textContent),
-    ).toEqual(['Appearance', 'Pages and editing', 'Spelling', 'Checks', 'Changes and compare', 'Diagrams', 'Accounts', 'AI', 'Updates']);
+    ).toEqual([
+      'Appearance',
+      'Pages and editing',
+      'Spelling',
+      'Checks',
+      'Changes and compare',
+      'Diagrams',
+      'Accounts',
+      'AI',
+      'Updates',
+      'Version and release notes',
+    ]);
     expect(screen.getByRole('region', { name: 'Appearance' })).toBeTruthy();
     expect(screen.queryByRole('region', { name: 'Git' })).toBeNull();
   });
@@ -931,6 +954,46 @@ describe('Settings: Git', () => {
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Reset settings' }));
     await waitFor(() => expect(status()).toBe('Found automatically · git 2.47.1'));
     expect(s.app.gitProgram!.state.get()!.chosenPath).toBeNull();
+  });
+});
+
+describe('Settings: Version and release notes (#183)', () => {
+  function show(version: string, web = false) {
+    const mock = createMockServices({ latencyMs: 0 });
+    const app = {
+      ...mock.app,
+      info: { ...mock.app.info, version, shell: web ? ('web' as const) : ('desktop' as const) },
+      updates: web ? undefined : mock.app.updates,
+    };
+    return mount({ route: { screen: 'settings', section: 'version' }, services: { ...mock, app } });
+  }
+
+  it.each([true, false])('copies the running version and shows only its history, newest first (web %s)', async (web) => {
+    const user = userEvent.setup();
+    const services = show('0.2.0', web);
+    const copy = vi.spyOn(services.system, 'copyText').mockResolvedValue();
+    expect(screen.getByText('0.2.0')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Copy version' }));
+    expect(copy).toHaveBeenCalledWith('0.2.0');
+    expect(await screen.findByText('Version copied.')).toBeTruthy();
+    const history = screen.getByRole('region', { name: 'Release notes' });
+    expect(history.tabIndex).toBe(0);
+    expect(
+      within(history)
+        .getAllByRole('article')
+        .map((el) => el.getAttribute('aria-label')),
+    ).toEqual(['Version 0.2.0', 'Version 0.1.0']);
+    expect(within(history).getByText('Current')).toBeTruthy();
+  });
+
+  it('identifies a beta and keeps the version selectable after a clipboard error', async () => {
+    const user = userEvent.setup();
+    const services = show('1.0.0-beta.3', true);
+    vi.spyOn(services.system, 'copyText').mockRejectedValue(new Error('Permission denied'));
+    expect(screen.getAllByRole('article')[0]?.getAttribute('aria-label')).toBe('Version 1.0.0-beta.3');
+    await user.click(screen.getByRole('button', { name: 'Copy version' }));
+    expect(await screen.findByText(/Select the number above/)).toBeTruthy();
+    expect(screen.getByText('1.0.0-beta.3')).toBeTruthy();
   });
 });
 

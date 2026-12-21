@@ -5,10 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-/**
- * The repository root: the checkout these scripts are in, or `GITEDIT_REPO_ROOT`. The Release workflow runs the released
- * `release-commit.mjs` against a checkout of `develop` that way, so no unreleased code runs in a release (D-50).
- */
+/** Release tests point GITEDIT_REPO_ROOT at an isolated fixture checkout. */
 export const root = process.env.GITEDIT_REPO_ROOT ? resolve(process.env.GITEDIT_REPO_ROOT) : resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
 export function fail(message) {

@@ -69,7 +69,7 @@ export type Route =
   | { readonly screen: 'gallery'; readonly section?: string };
 
 /** The sections of the Settings screen, in the order of its section list (Settings board). */
-export const SETTINGS_SECTIONS = ['appearance', 'editing', 'spelling', 'checks', 'changes', 'diagrams', 'git', 'accounts', 'ai', 'updates'] as const;
+export const SETTINGS_SECTIONS = ['appearance', 'editing', 'spelling', 'checks', 'changes', 'diagrams', 'git', 'accounts', 'ai', 'updates', 'version'] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
 /** Dialogs of the Settings screen that have an address: "Add a spelling language", "My dictionary" (Spelling), "AI activity" (AI). */

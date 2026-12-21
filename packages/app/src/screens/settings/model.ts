@@ -14,6 +14,7 @@ export const SECTION_TITLES: Readonly<Record<SettingsSection, string>> = {
   accounts: 'Accounts',
   ai: 'AI',
   updates: 'Updates',
+  version: 'Version and release notes',
 };
 
 /** `de_de` → `de-de`: the comparable form of a BCP-47 tag. */

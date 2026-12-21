@@ -88,13 +88,14 @@ pnpm --filter @gitedit/ui e2e                        # package Playwright suites
   `.github/PULL_REQUEST_TEMPLATE.md` when opening PRs.
 - **Commits:** Sign off every commit with `git commit -s` (`Signed-off-by:`, DCO 1.1; see `CONTRIBUTING.md`). Use
   Conventional Commits (`feat(pkg): ... (#123, D-xx)`), explain *why* in the body, and name regression tests.
-- **GitHub issues:** By default, define only the goal of the todo; detailed design and implementation decisions are made
-  when working on the task.
-- **Release notes** (`docs/RELEASE_NOTES.md`, D-29): For user-visible changes, add a bullet under `## Next`
-  (`### New | Improved | Fixed | Security`) in plain user words (no IDs, package names, git internals, or metrics); skip
-  refactors, tests, build, deploy, docs, and website changes. Follow the format at the top of the file.
+- **GitHub issues:** When you start work on an issue, set its status on the GitEdit.md project to **In Progress**
+  and verify the change. When creating an issue, describe the goal by default. Decide the implementation during the work.
+- **Release notes** (D-29, #187): For each user-visible app change, add `docs/changes/<topic>.<kind>.md` with one
+  paragraph in plain user words (no IDs, package names, git internals, or metrics). Use `new` for features or
+  `improved`, `fixed`, `security` for patches. Skip invisible technical changes, tests, docs and website changes.
+  Follow the instructions in `docs/RELEASE_NOTES.md` and leave `## Next` empty.
 - **Releasing (owner only; see `docs/RELEASING.md`):** *"Do a release"* means verify the branch (`pnpm test:all`; for
-  production also check `pnpm release:commit plan` and `## Next`) and tell the owner which PR to open (`develop` -> `beta`
+  production also check `pnpm release:commit plan` and its notes preview) and tell the owner which PR to open (`develop` -> `beta`
   or `beta` -> `stable`).
 - **Workflow security (`.github/workflows/`):** Pin actions by commit SHA with version comment, request minimal
   permissions, scope secrets to their environment/step, pass untrusted event data only via `env:`, and never check out

@@ -175,3 +175,17 @@ test('serves the licence texts of what the app includes, as About links them', a
   for (const name of ['react', 'isomorphic-git', 'rustls']) expect(text, `${name} is in the notices`).toMatch(new RegExp(`^${name} \\d`, 'm'));
   expect(await (await request.get('/licenses/LICENSE.txt')).text()).toContain('GNU AFFERO GENERAL PUBLIC LICENSE');
 });
+
+test('Settings shows the web build version and its release history under CSP (#183)', async ({ page }) => {
+  const problems = watchProblems(page);
+  const { version } = await (await page.request.get('/build.json')).json();
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Settings', exact: true }).click(START_PAGE);
+  await page.getByRole('button', { name: 'Version and release notes' }).click();
+  await expect(page.getByText(version, { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Copy version' })).toBeVisible();
+  const history = page.getByRole('region', { name: 'Release notes', exact: true });
+  await expect(history.getByRole('article').first()).toHaveAccessibleName(`Version ${version}`);
+  await expect(history.getByRole('article').last()).toHaveAccessibleName('Version 0.1.0');
+  problems.check();
+});

@@ -66,6 +66,13 @@ describe('parseReleaseNotes (D-29)', () => {
     ]);
   });
 
+  it('ignores whole multiline comments and refuses to hide later sections behind a broken comment (#187)', () => {
+    const markdown = '## Next\n<!-- draft\n## 2.0.0 (2026-03-01)\n-->\n## 1.0.0 (2026-01-01)\n';
+    expect(parseReleaseNotes(markdown).map((release) => release.version)).toEqual([null, '1.0.0']);
+    expect(() => parseReleaseNotes(markdown.replace('-->', ''))).toThrow(/line 2: unclosed comment/);
+    expect(() => parseReleaseNotes(markdown.replace('-->', '--> hidden'))).toThrow(/line 4: a comment/);
+  });
+
   it('rejects anything outside the format', () => {
     const parse = (body: string) => () => parseReleaseNotes(`## 1.0.0 (2026-01-01)\n\n${body}\n`);
     expect(() => parseReleaseNotes('## 1.0\n')).toThrow(/line 1: expected "## Next" or "## x.y.z \(YYYY-MM-DD\)"/);
@@ -95,6 +102,14 @@ describe('renderInline', () => {
       'Use <code>&lt;b&gt;</code> &amp; <strong>New <code>page</code></strong> <a href="https://x.example/?a=1&amp;b=&quot;2&quot;">here</a>',
     );
     expect(renderInline('<script>alert(1)</script>')).toBe('&lt;script&gt;alert(1)&lt;/script&gt;');
+  });
+
+  it('treats long runs of incomplete links as text and resumes at the next valid link (#183, #187)', () => {
+    const broken = '['.repeat(50_000) + '] ' + '[x](url'.repeat(50_000);
+    expect(renderInline(broken + ' [**open**](https://[::1]/) and [two](https://example.org)')).toBe(
+      broken + ' <a href="https://[::1]/"><strong>open</strong></a> and <a href="https://example.org">two</a>',
+    );
+    expect(renderInline('[x](unfinished **bold** and `code`')).toBe('[x](unfinished <strong>bold</strong> and <code>code</code>');
   });
 
   it('rejects links that are not absolute http(s) URLs', () => {
@@ -149,8 +164,8 @@ describe('compareVersions', () => {
 describe('docs/RELEASE_NOTES.md', () => {
   const releases = parseReleaseNotes(releaseNotes);
 
-  it('starts with Next and lists every version back to 0.1.0', () => {
-    expect(releases[0]?.version).toBeNull();
+  it('keeps Next empty for the fragment workflow (#187) and lists every version back to 0.1.0', () => {
+    expect(releases[0]).toEqual({ version: null, date: null, summary: '', groups: [] });
     expect(releases.at(-1)?.version).toBe('0.1.0');
   });
 

@@ -1,7 +1,7 @@
 // `pnpm ship --channel production|beta` (D-26, D-41, D-47): deploys a release channel: the desktop installers of this
 // OS to the bucket and the website that offers them. Releases normally run on GitHub Actions (.github/workflows/
-// release.yml and beta.yml), which call it in two halves: `--build-only` on a Windows runner, `--from` on a Linux
-// runner with the Railway token. Run whole on a maintainer's machine, it does both, as the fallback.
+// release.yml and beta.yml), which use `--build-only` on Windows and `--from --upload-only` on Linux. Website
+// then refreshes downloads with `--website-only`. A machine fallback can still do all three in one checkout.
 // docs/RELEASING.md is the release process around it.
 //
 //   pnpm ship:production / pnpm ship:beta   the same as --channel production / --channel beta
@@ -15,6 +15,8 @@
 //   --from <dir>    the installers of a --build-only run (code signed since, D-52) instead of building: their
 //                   blockmaps and update info are recomputed from the files, then steps 3 and 5 to 8
 //   --no-tag        leave out step 8 (the Release workflow tags with its own key)
+//   --upload-only   publish the signed files and manifests only. The Website workflow rebuilds both feeds.
+//   --website-only  deploy the site with the existing downloads and feeds, without changing either channel (#187)
 //
 // Steps:
 //   1. Preflight: Node satisfies package.json `engines`; Railway CLI installed, logged in and linked to the project
@@ -42,7 +44,7 @@
 //      the Dockerfile and nginx files in a temporary folder, adds nginx/versions.json and nginx/beta-versions.json (the
 //      published versions per platform: the redirects serve the newest and save it as GitEdit-Installer-v<version>...)
 //      and deploys it with `railway up` (prebuilt site: no repository upload, which `railway up` limits to about 45 MB,
-//      and no Node build on Railway). Either channel deploys the website of the branch it ships from.
+//      and no Node build on Railway). CI refreshes the last approved website commit.
 //   7. Smoke test: the new deployment shows the newest versions of both channels, the desktop app's update info of
 //      both (/updates/latest*.yml, /updates/beta*.yml, D-35) names the newest version and its installers download
 //      through /updates/; every production version of every installer downloads through /download/<platform>/<version>
@@ -66,8 +68,10 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { PRODUCT_NAMES } from '../apps/desktop/scripts/release-channels.mjs';
 import download from '../apps/website/nginx/download.js';
-import { parseReleaseNotes } from '../apps/website/src/release-notes.ts';
+import { parseReleaseNotes } from '../packages/markdown/src/release-notes.ts';
 import { resolveWebLinks } from '../apps/website/src/site-urls.ts';
+import { readChanges } from './lib/changes.mjs';
+import { releaseTarget } from './lib/release-commit.mjs';
 import { buildInstaller, finalizeBuild, loadBuild, saveBuild } from './lib/installer.mjs';
 import {
   applyRailwayConfig,
@@ -95,6 +99,7 @@ import {
   nextBetaVersion,
   publishedVersions,
   versionOfBranch,
+  websiteNotesRef,
 } from './lib/release.mjs';
 import { checkNode, desktopVersion, fail, git, gitState, pnpm, root, run, runMain, stepper } from './lib/run.mjs';
 import { installerSignatureProblems } from './lib/signing.mjs';
@@ -108,7 +113,7 @@ const IMAGE_FILES = ['Dockerfile', 'nginx.conf', 'nginx/download.js', 'dist'];
 const VERSIONS_FILES = { production: 'nginx/versions.json', beta: 'nginx/beta-versions.json' };
 
 const USAGE =
-  'pnpm ship --channel production|beta [--dry-run] [--skip-checks] [--allow-dirty] [--any-branch] [--version <v>] [--build-only --out <dir> | --from <dir>] [--no-tag] (or pnpm ship:production, pnpm ship:beta)';
+  'pnpm ship --channel production|beta [--dry-run] [--skip-checks] [--allow-dirty] [--any-branch] [--version <v>] [--build-only --out <dir> | --from <dir> | --website-only] [--no-tag] (or pnpm ship:production, pnpm ship:beta)';
 
 /** How to publish signed Windows installers from a machine (D-52). */
 const SIGN_FIRST =
@@ -123,18 +128,11 @@ const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 // The update info and blockmaps are far below 1 MB: they are shown in kB.
 const megabytes = (bytes) => (bytes < 1e6 ? `${Math.max(1, Math.round(bytes / 1e3))} kB` : `${Math.round(bytes / 1e6)} MB`);
 
-/**
- * The release notes must list the production version being shipped (D-29): the release commit renames `## Next` to
- * `## <version> (<date>)`. Entries still under `## Next` ship in this build without being listed, so they only warn.
- */
+/** Only the production release commit has a matching history and no pending fragments (#187). */
 async function checkReleaseNotes(version) {
   const releases = parseReleaseNotes(await readFile(join(root, 'docs/RELEASE_NOTES.md'), 'utf8'));
-  if (!releases.some((entry) => entry.version === version)) {
-    fail(`docs/RELEASE_NOTES.md has no section for ${version}. Rename "## Next" to "## ${version} (YYYY-MM-DD)" and add a new, empty "## Next" above it.`);
-  }
-  const next = releases.find((entry) => entry.version === null);
-  if (next && next.groups.length > 0)
-    console.log(`[ship] warning: docs/RELEASE_NOTES.md has entries under "## Next"; they ship in ${version} without being listed.`);
+  if (releases[1]?.version !== version || (await readChanges()).names.length)
+    fail(`Production requires the release commit for ${version} with its fragments consumed.`);
 }
 
 /**
@@ -150,7 +148,8 @@ async function versionToShip(channel, branch, manifests) {
     return named;
   }
   const tags = (await git(['tag', '--list', 'v*-beta.*'])).split('\n').map((tag) => tag.replace(/^v/, ''));
-  return nextBetaVersion(production, [...Object.keys(manifests.beta.versions), ...tags]);
+  const { version: target } = releaseTarget(production, (await readChanges()).groups, process.env.RELEASE_MAJOR);
+  return nextBetaVersion(target, [...Object.keys(manifests.beta.versions), ...tags]);
 }
 
 async function sha256(path) {
@@ -306,11 +305,17 @@ async function main() {
       out: { type: 'string' },
       from: { type: 'string' },
       'no-tag': { type: 'boolean', default: false },
+      'upload-only': { type: 'boolean', default: false },
+      'website-only': { type: 'boolean', default: false },
     },
   });
   const { channel } = values;
-  if (!CHANNELS.includes(channel)) fail(`Name the release channel. Usage: ${USAGE}`);
+  if (!values['website-only'] && !CHANNELS.includes(channel)) fail(`Name the release channel. Usage: ${USAGE}`);
   const dryRun = values['dry-run'];
+  const siteOnly = values['website-only'];
+  if (values['upload-only'] && (!values.from || !values['no-tag'])) fail('--upload-only needs --from and --no-tag.');
+  if (siteOnly && (channel || values['build-only'] || values.from || values.version || values.out))
+    fail('--website-only takes no installer or version options.');
   if (values['build-only'] && !values.out) fail(`--build-only needs --out <dir>. Usage: ${USAGE}`);
   if (values['build-only'] && values.from) fail('--build-only and --from are the two halves of a release; pass one of them.');
   if (values.version && !isChannelVersion(channel, values.version)) fail(`${values.version} is not a ${channel} version.`);
@@ -319,13 +324,13 @@ async function main() {
 
   if (values['build-only']) return buildOnly(channel, values, state);
 
-  step(`Preflight: ${PRODUCT_NAMES[channel]} (${channel}) from ${state.branch || 'a detached HEAD'} at ${state.short}${dryRun ? ' (dry run)' : ''}`);
+  step(`Preflight: ${siteOnly ? 'Website' : PRODUCT_NAMES[channel]} from ${state.branch || 'a detached HEAD'} at ${state.short}${dryRun ? ' (dry run)' : ''}`);
   const built = values.from ? await loadBuild(values.from) : null;
   if (built) {
     const { record } = built;
     if (record.channel !== channel) fail(`${values.from} holds a ${record.channel} build, not ${channel}.`);
     if (record.commit !== state.commit)
-      fail(`${values.from} was built from ${record.commit.slice(0, 7)}, but this checkout is ${state.short}: the website must come from the same commit.`);
+      fail(`${values.from} was built from ${record.commit.slice(0, 7)}, but this checkout is ${state.short}: upload from the commit used for the build.`);
     if (values.version && values.version !== record.version) fail(`${values.from} holds ${record.version}, not ${values.version}.`);
     console.log(`[ship] installers of ${record.version} from ${values.from} (built from ${state.short})`);
   }
@@ -339,9 +344,22 @@ async function main() {
   }
   const project = await railwayProject();
   console.log(`[ship] Railway project ${project.name} (${project.id}), CLI ${railwayPath()}`);
-  if (!existsSync(join(root, '.railway/node_modules/railway'))) await pnpm(['--dir', '.railway', 'install', '--frozen-lockfile']);
+  if (!siteOnly && !existsSync(join(root, '.railway/node_modules/railway'))) await pnpm(['--dir', '.railway', 'install', '--frozen-lockfile']);
   let credentials = (await hasBucket()) ? await bucketCredentials() : null;
   const manifests = { production: await readManifest(credentials, 'production'), beta: await readManifest(credentials, 'beta') };
+  if (siteOnly) {
+    if (!dryRun && !values['any-branch'] && state.branch !== 'develop') fail('Deploy the website from develop.');
+    if (!dryRun && state.dirty && !values['allow-dirty']) fail('The working tree has uncommitted changes.');
+    if (!credentials || !newestFirst(manifests.production).length) fail('No published downloads found. Refusing to replace the website.');
+    if (!values['skip-checks']) await ensureTestsPass(state, 'ship');
+    // A site may be ahead of the release, or missing its merge-back. Use the actual published notes.
+    const latest = newestFirst(manifests.production)[0];
+    const tags = (await git(['tag', '--list', 'v*'])).split('\n');
+    const ref = websiteNotesRef(manifests, tags, process.env.GITEDIT_RELEASE_SHA, process.env.GITEDIT_BETA_VERSION);
+    const notes = await git(['show', `${ref}:docs/RELEASE_NOTES.md`]);
+    if (parseReleaseNotes(notes)[1]?.version !== latest) fail(`The website needs the release notes for ${latest}.`);
+    return deployWebsite({ manifests, credentials, state, dryRun, title: 'GitEdit.md website', notes });
+  }
   const version = built?.record.version ?? values.version ?? (await versionToShip(channel, state.branch, manifests));
   if (channel === 'production' && version !== (await desktopVersion()))
     fail(`Production ships apps/desktop/package.json's version (${await desktopVersion()}), not ${version}.`);
@@ -412,7 +430,7 @@ async function main() {
       version,
       size: (await stat(path)).size,
       sha256: await sha256(path),
-      commit: state.short,
+      commit: state.commit,
       uploadedAt: new Date().toISOString(),
       ...(file ? { updateInfo: file } : {}),
       ...(blockmap ? { blockmap: true } : {}),
@@ -427,12 +445,30 @@ async function main() {
       console.log(`[ship] ${shipped} ${id}: ${megabytes(entry.size)} (${entry.commit}, ${entry.uploadedAt})`);
   }
 
+  if (values['upload-only']) return;
+  await deployWebsite({ manifests, credentials, state, dryRun, channel, local, title: `${PRODUCT_NAMES[channel]} ${version}` });
+  if (!dryRun && !state.dirty && !values['no-tag']) {
+    step('Tag');
+    await tagRelease(channel, version, state.commit);
+  }
+  console.log(`\n[ship] ${PRODUCT_NAMES[channel]} ${version} done in ${seconds(Date.now() - started)}`);
+}
+
+async function deployWebsite({ manifests, credentials, state, dryRun, channel = null, local = new Map(), title, notes }) {
   step('Website');
-  await pnpm(['--filter', '@gitedit/website', 'build'], {
-    env: { ...withoutRailway(process.env), VITE_DOWNLOADS: JSON.stringify(manifests.production), VITE_BETA_DOWNLOADS: JSON.stringify(manifests.beta) },
-  });
   const stage = await mkdtemp(join(tmpdir(), 'gitedit-website-'));
   try {
+    const historyPath = join(stage, 'history.md');
+    if (notes) await writeFile(historyPath, notes);
+    await pnpm(['--filter', '@gitedit/website', 'build'], {
+      env: {
+        ...withoutRailway(process.env),
+        GITEDIT_RELEASE_NOTES_PATH: notes ? historyPath : '',
+        VITE_DOWNLOADS: JSON.stringify(manifests.production),
+        VITE_BETA_DOWNLOADS: JSON.stringify(manifests.beta),
+      },
+    });
+    if (notes) await rm(historyPath);
     for (const file of IMAGE_FILES) await cp(join(website, file), join(stage, file), { recursive: true });
     // The redirects serve the newest of these and name each download after its version (GitEdit-Installer-v0.3.0.exe, nginx/download.js).
     for (const name of CHANNELS) await writeFile(join(stage, VERSIONS_FILES[name]), JSON.stringify(publishedVersions(manifests[name]), null, 2) + '\n');
@@ -440,7 +476,7 @@ async function main() {
     await writeUpdateInfo(credentials, manifests, join(stage, 'dist'), channel, local);
     if (dryRun) {
       console.log(`[ship] staged ${stage}; try it with: docker build -t gitedit-website "${stage}"`);
-      console.log(`\n[ship] dry run of ${PRODUCT_NAMES[channel]} ${version} done: nothing on Railway was changed, nothing was tagged.`);
+      console.log(`\n[ship] dry run of ${title} done: nothing on Railway was changed, nothing was tagged.`);
       return;
     }
     const before = await deploymentIds();
@@ -452,7 +488,7 @@ async function main() {
       SERVICE,
       '--ci',
       '--message',
-      `${PRODUCT_NAMES[channel]} ${version} (${state.short}${state.dirty ? ', uncommitted changes' : ''})`,
+      `${title} (${state.short}${state.dirty ? ', uncommitted changes' : ''})`,
     ]);
     if (!(await serviceDomain())) await railway(['domain', '--service', SERVICE, '--json'], { capture: true });
     const deployment = await waitForDeployment(before);
@@ -464,12 +500,7 @@ async function main() {
   step('Smoke test');
   const origin = `https://${(await serviceDomain()) ?? fail('The website service has no domain.')}`;
   await smokeTest(origin, manifests);
-
-  if (!state.dirty && !values['no-tag']) {
-    step('Tag');
-    await tagRelease(channel, version, state.commit);
-  }
-  console.log(`\n[ship] ${PRODUCT_NAMES[channel]} ${version} done in ${seconds(Date.now() - started)}: ${origin}`);
+  console.log(`[ship] Website live at ${origin}`);
 }
 
 /**

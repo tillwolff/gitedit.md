@@ -1,10 +1,7 @@
 # Releasing
 
-How GitEdit.md is released (D-41, D-47): two release channels, beta and production, each with its own branch, built
-and deployed by GitHub Actions. A beta is a pull request from `develop` into `beta`, a production release a pull
-request from `beta` into `stable`; merging either releases. What gets released is the Windows desktop app and the
-website; macOS and Linux builds are not part of the process yet. Only the repository owner releases; contributors never
-need any of this.
+Only the owner releases the apps (D-41, D-47). Windows and web share one version per channel. The website has a
+separate deployment and no version. See [Contributing](../CONTRIBUTING.md) for writing notes.
 
 ## Branches
 
@@ -13,8 +10,8 @@ The repository follows git flow, simplified. There is no `main` branch; `develop
 | Branch | Starts from | Merges into | What it is |
 | --- | --- | --- | --- |
 | `develop` | | `beta`, through the owner's pull request | Integration. Every change lands here first, through a pull request. |
-| `beta` | | `stable`, through the owner's pull request | The beta channel. It only receives the owner's pull requests from `develop`; merging one releases a beta. |
-| `stable` | | | The production channel (GitEdit.md). It only receives the owner's pull requests from `beta` (or `increment/hotfix/*`); merging one releases it. |
+| `beta` | | `stable`, through the owner's pull request | The beta channel. It only receives the owner's pull requests from `develop`. |
+| `stable` | | | The production channel (GitEdit.md). It only receives the owner's pull requests from `beta` (or `increment/hotfix/*`). |
 | `increment/<topic>` | `develop` | `develop`, through a pull request | One change each. Every branch other than `develop`, `beta` and `stable` starts with `increment/` (D-48). |
 | `increment/hotfix/<topic>` | `stable` | `stable`, through the owner's pull request | A fix released without what else is on `develop` and `beta`. The release merges it back into both. |
 
@@ -23,7 +20,7 @@ increment/x ──PR──▶ develop ──PR (owner)──▶ beta ──PR (o
                        ▲                     │  ▲                     │          installers, website, tag
                        │                     │  └─ stable merged back ─┤
                        └─────────────────────┼──── stable merged back ─┘
-                            Beta release ◀───┘ (every merge into beta: GitEdit.md Beta, tag)
+                            Beta release ◀───┘ (app changes only, GitEdit.md Beta and tag)
 ```
 
 Every release is tagged `v<version>` on the commit it shipped. A workflow (`release-guard.yml`) closes every pull
@@ -34,8 +31,8 @@ request into `beta` or `stable` that is not the owner's from the branch before i
 | | Production | Beta |
 | --- | --- | --- |
 | Ships from | `stable`, when a pull request from `beta` (or `increment/hotfix/*`) is merged | `beta`, when a pull request from `develop` is merged |
-| Version | `x.y.z`, set by the release commit the Release workflow makes, from `## Next` | `x.y.z-beta.n`, computed, never committed: the minor after the production version, `n` counting up (`pnpm release:version beta`) |
-| Release notes | `docs/RELEASE_NOTES.md` (D-29), on the website's `/release-notes` and in the GitHub Release | none |
+| Version | `x.y.z`, set by the release commit | `x.y.z-beta.n`, computed once for desktop and web at build time |
+| Release notes | Settings, the website's `/release-notes` and the GitHub Release | Settings shows the pending changes above the published history |
 | App | GitEdit.md (`md.gitedit.desktop`) | GitEdit.md Beta (`md.gitedit.desktop.beta`): a separate app with its own install folder, shortcuts, taskbar button and settings, so it installs next to GitEdit.md |
 | Windows installer | `GitEdit.md-Setup.exe`, `/download/windows` | `GitEdit.md-Beta-Setup.exe`, `/download/beta/windows` |
 | In the bucket | `v<version>/…`, manifest `downloads.json` | `beta/v<version>/…`, manifest `beta/downloads.json` |
@@ -47,60 +44,78 @@ beta, and GitEdit.md Beta is only ever offered the next beta. Beta versions only
 `0.11.0-beta.3`, and after the production release of 0.11.0 `0.12.0-beta.1`), so every installed beta finds the next
 one newer. To switch channels, install the other app; both can stay installed.
 
-**The website is one site.** Every deploy, beta or production, builds the website from the branch it ships and shows
-both channels from the bucket. A website change merged into `develop` therefore goes live with the next beta or
-production release.
+## Choosing a version
+
+The owner previews the promotion in the **Beta version and release notes** or **Release check** job summary.
+To preview locally, run `pnpm release:commit plan` or `pnpm release:commit plan --beta`. The local comparison
+starts at the tag of the desktop version. Use `--base <ref>` for another base and `--published x.y.z` to supply
+the published version offline. CI compares the actual merge with its first parent, so an earlier app change
+already in beta cannot turn a website-only merge into another beta.
+
+- No change to shipped app inputs means no app release, even if a major is pending. The planner checks desktop,
+  web, sandbox, relay, shared packages, dependencies and build inputs. Website changes, prose in docs, test files
+  and note fragments alone do not trigger a release.
+- The owner can set the repository Actions variable `RELEASE_MAJOR` to exactly the next major, including
+  `1.0.0`. Set it before opening the first beta PR, keep it through production and then remove it.
+  An already released target has no effect. Hotfix PRs ignore it. For local commands set the same environment
+  variable in the shell.
+- Otherwise any `docs/changes/*.new.md` makes a minor. Improvements, fixes, security updates and invisible
+  technical changes make a patch. An app change without notes gets a short maintenance summary.
+- The beta counter starts at 1 for the target. Published betas and tags keep it increasing even when a feature
+  is withdrawn. The PR preview uses tags, and the actual release also reads the installers bucket.
+
+For example, after 1.2.3 a fix previews as 1.2.4-beta.1 and ships as 1.2.4. A new feature targets 1.3.0.
+Review the assembled notes before merging. The summary flags app PRs without notes using GitHub’s standard
+merge subjects. Check that they only contain internal changes. A missing feature note can make a feature
+look like a patch. Commit messages never select the bump.
 
 ## How a beta release runs
 
-1. **Beta pull request.** The owner opens a pull request from `develop` into `beta` (title: "Beta"). Beta PR checks
-   (`.github/workflows/beta-pr.yml`) run every test suite (`pnpm test:all`), build the Windows installer once and run
-   the live AI checks against real models ([Live AI checks](#live-ai-checks)). "Ready for beta" turns green when all
-   of them passed.
-2. **Merge.** Once "Ready for beta" is green, the owner merges with Merge pull request (the `beta` checks ruleset
-   keeps the button disabled until then). The Beta release workflow (`beta.yml`) computes the next beta version from
-   the bucket (`pnpm release:version beta`), builds GitEdit.md Beta on Windows, signs the installer (see "Signing a
-   release"), publishes it like a production release and tags the merge commit
-   `v<version>`. A beta has no version commit and no release notes.
+1. Open the owner's pull request from `develop` into `beta`. The checks run the planner, every suite
+   (`pnpm test:all`), a Windows installer build and the [live AI checks](#live-ai-checks).
+2. Once **Ready for beta** is green, merge with **Merge pull request**. For app changes `beta.yml` computes
+   the version, builds and signs GitEdit.md Beta and uploads the installers. The Website workflow refreshes
+   downloads and update feeds. Approve the website deployment after checking its source.
+3. The workflow tags the merge and, with `WEB_DEPLOY=true`, deploys the beta web app with the identical
+   version. A beta leaves the fragments, production history and desktop manifest untouched.
 
 ## How a production release runs
 
-1. **Release pull request.** The owner opens a pull request from `beta` into `stable` (title: "Release"). Release
-   PR checks (`.github/workflows/release-pr.yml`) run every test suite, build the Windows installer once, run the live
-   AI checks ([Live AI checks](#live-ai-checks); not for an `increment/hotfix/*` branch, so a provider outage cannot
-   hold up a hotfix) and the release check: `pnpm release:commit apply` makes the release commit's change in its checkout (the version from
-   `## Next`, the newest published version read from the website's `/updates/latest.yml`) and the website's tests and
-   build run on it. "Ready to release" turns green when all of them passed. Read `## Next` once more as a user would
-   (AGENTS.md "Release notes"); fixes go into `develop` through their own pull requests and reach `beta` with the next
-   beta, and the release pull request picks them up.
-2. **Merge.** Once "Ready to release" is green, the owner merges with Merge pull request. The Release
-   workflow (`release.yml`) then:
-   1. commits `chore(desktop): release <version>` on `stable`: the version in `apps/desktop/package.json`,
-      `## Next` renamed to `## <version> (<day of the merge>)`, a new, empty `## Next`. New or Improved entries make a
-      new minor version, Fixed or Security only a patch;
-   2. merges `stable` into `beta` and into `develop`. The release notes are merged by `pnpm release:commit
-      merge-notes`: entries added to `## Next` on `develop` after the beta was cut stay under `## Next` (a plain git
-      merge would put them into the released section). Each branch is pushed only if the version's section then reads
-      the same as on `stable`. No code of `beta` or `develop` runs in a release: the merge uses `stable`'s scripts on
-      the branch's checkout without secrets, and a separate job with the deploy key, which runs only git, pushes it if
-      it is a merge of the branch's tip and the release that matches git's own merge, the release notes aside (D-50). The merge into `beta` starts no beta: the Beta release workflow skips it;
-   3. builds the installer on a GitHub-hosted Windows runner (`pnpm ship --build-only`) and uploads it as a workflow
-      artifact;
-   4. signs the installer on a Windows runner (or waits for the owner's PC), then checks the signature (see "Signing a
-      release");
-   5. publishes it (`pnpm ship --from`): uploads to the bucket, deploys the website, smoke-tests both channels;
-   6. tags the release commit `v<version>` and creates the GitHub Release with the version's section;
-   7. while the repository variable `WEB_DEPLOY` is `true`, deploys the web app and its relay from the release commit
-      ([The web app and the relay](#the-web-app-and-the-relay)).
+1. Open the owner's pull request from `beta` into `stable` (or from `increment/hotfix/*` for an urgent fix).
+   Alongside the tests and Windows build, Release check compiles the pending notes and runs the website tests
+   and build against the result. Live AI checks are skipped for hotfixes.
+2. Once **Ready to release** is green, merge with **Merge pull request**. For app changes `release.yml` commits
+   `chore(desktop): release <version>` on `stable`. It sets the desktop package version, inserts the dated
+   section below the empty `## Next` heading in `docs/RELEASE_NOTES.md` and deletes only the consumed fragments.
+3. A separate job merges this commit into `beta` and `develop`. New fragments added since the beta cut stay on
+   those branches. The push job checks both parents and the entire tree against git's own merge before pushing
+   with the deploy key (D-50). A back-merge never starts another beta.
+4. The Windows runner builds the installer. [Sign it](#signing-a-release) only if the workflow waits for the PC.
+   The upload job recomputes update metadata from the signed files and publishes them to the bucket.
+5. Approve the Website refresh, which uses the release commit for history. After the live smoke test passes,
+   the workflow tags that commit, creates the GitHub Release from the same notes and, with `WEB_DEPLOY=true`,
+   deploys the [web app and relay](#the-web-app-and-the-relay). Check Actions, the live site and the GitHub Release.
+6. A parallel Windows build keeps `microsoft-store-<version>` for 30 days. The submission waits for the website.
+   Without the Store credentials, upload the packages by hand (see [Microsoft Store](#microsoft-store)).
 
-   Beside these, it builds the Microsoft Store packages on Windows (`pnpm build:store`), keeps them as the workflow
-   artifact `microsoft-store-<version>` for 30 days and, once the website is published, submits them to Partner
-   Center (job "Submit to the Microsoft Store"; see [Microsoft Store](#microsoft-store)).
-3. **Sign** the installer only if the run waits for it (the runner could not sign; see "Signing a release").
-4. **Check** the run under Actions, the website and the GitHub Release.
-5. **Microsoft Store:** nothing to do; Microsoft certifies the submission (usually within 1 to 3 business days) and
-   publishes it. Partner Center shows its state. Without the `microsoft-store` environment's secrets, upload the
-   packages by hand (below).
+## Website deployments
+
+A push of site code to `develop` runs **Website** (`.github/workflows/website.yml`). Use **Run workflow** on
+`develop` for the first deployment or after changes to shared dependencies or website variables. The workflow
+runs website unit and browser tests, then waits for the website environment's approval. Verify the commit
+before approving. It reads both download manifests and update feeds from the bucket and the production history
+from the newest published production tag. Both channels must have tags for their latest uploads. The workflow
+leaves installers, versions, tags and app services untouched.
+
+App releases refresh the last successful Website deployment from `develop`, using its exact commit. This keeps
+a newer site live during hotfixes and avoids publishing unreviewed changes. A production refresh reads the
+new release commit directly because the tag is created after the smoke test. All three workflows share the
+release queue. A refresh runs under its caller's lock.
+
+The website jobs start from the protected `develop` branch. Before installing dependencies or running
+project code, each job checks that its selected commit is on the branch's first-parent history and switches
+to that exact commit. The production builds use the same check on `stable`. This lets a retry use an earlier
+approved commit while excluding commits that appeared only on a topic branch.
 
 ## Signing a release
 
@@ -168,21 +183,18 @@ certificate store while SimplySign Desktop is logged in. Test the setup without 
 (`pnpm build:installer`) and run `pnpm sign:release --try apps/desktop/release/GitEdit.md-Setup.exe`, which signs a
 copy (`GitEdit.md-Setup.signed.exe`) and checks it; Properties › Digital Signatures then shows the signer.
 
-Releases and betas share one queue, so only one deploys at a time. GitHub keeps only one waiting run per queue: when
-a beta and a release both wait behind a running deploy, the older waiting one is cancelled. Re-run it from Actions
-then.
-
 ## Scripts
 
 | Command | What it does |
 | --- | --- |
 | `pnpm test:all` | Every check and test suite: `format:check`, `typecheck`, `lint`, `test` (`pnpm test`), `bench` (`pnpm test:bench`, the timed benchmarks, one file at a time), `e2e` (desktop build, `pnpm test:built`, Playwright web and electron), the Playwright suites of `@gitedit/ui` and `@gitedit/editor`, the website's smoke test (`e2e:website`) and the web app's (`e2e:webapp`). Runs all of them and lists every failure; `--bail` stops at the first, `--only lint,test` runs some. On one machine they run in phases, several at once (`scripts/lib/tests.mjs`); `--serial` runs them one after the other, as the Tests workflow's checks job does. A full pass on a clean working tree is recorded, so `pnpm ship` of the same commit does not run them again. |
-| `pnpm release:commit plan` / `apply` | What the next production release does (`release`, `reship` or `nothing`) and its version; `apply` writes the release commit's changes into the working tree. `notes <version>` prints a version's section, `merge-notes <version> <ref>` writes the release notes while `<ref>` is merged in, `check-merge <version> <ref>` compares the section with another branch. Needs no credentials. |
-| `pnpm build:installer` | The production installers for this OS into `apps/desktop/release/`, deploying nothing. `--channel beta` builds GitEdit.md Beta (version `<next minor>-beta.0` unless `--version` names one; a local build that updates to the next real beta). |
+| `pnpm release:commit plan` / `apply` | Preview the version and notes or write the production commit's changes. `plan --beta` previews a beta. `notes <version>` prints one published section. |
+| `pnpm ship:website` | Rebuild and smoke-test the site with the published downloads and history. Use `--dry-run` to stage it locally. |
+| `pnpm build:installer` | The production installers for this OS into `apps/desktop/release/`, deploying nothing. `--channel beta` builds GitEdit.md Beta (version `<release target>-beta.0` unless `--version` names one; a local build that updates to the next real beta). |
 | `pnpm build:store` | The Microsoft Store packages of GitEdit.md (AppX, x64 and arm64, unsigned) into `apps/desktop/release/`; Windows only. `--out <dir>` also copies them there (D-53). |
 | `pnpm release:version beta` | The version of the next beta, from what is published (reads the bucket). `production` shows the version in `apps/desktop/package.json` next to the newest published one. |
-| `pnpm ship:beta` / `pnpm ship:production` | Deploys the channel (`pnpm ship --channel beta`): preflight, `pnpm test:all` (unless it passed on this commit), Railway project, installers, upload to the bucket, website, smoke test, tag `v<version>`. The workflows run it in two halves: `--build-only --out <dir>` (no credentials) and `--from <dir>` (with the Railway token). `--dry-run` changes nothing on Railway; `--skip-checks`, `--allow-dirty` and `--any-branch` lift the guards. It publishes Windows installers only signed by the publisher (D-52): on Windows the whole run is refused, `--from` checks the signatures. Details: [the website README](../apps/website/README.md#deploy). |
-| `pnpm ship:web --channel beta\|production` | Deploys the channel's web app and its encrypted relay ([The web app and the relay](#the-web-app-and-the-relay)): preflight, `pnpm test:all` (unless it passed on this commit), Railway project and the two services' domains, the relay (bundle, image, smoke test), the web app (built with the relay's URL, image, smoke test). `--dry-run` builds and stages both images and changes nothing on Railway; `--skip-checks`, `--allow-dirty` and `--any-branch` lift the guards. |
+| `pnpm ship:beta` / `pnpm ship:production` | Deploys the channel (`pnpm ship --channel beta`): preflight, `pnpm test:all` (unless it passed on this commit), Railway project, installers, upload to the bucket, website, smoke test, tag `v<version>`. CI separates `--build-only --out <dir>`, `--from <dir> --upload-only --no-tag` and `ship:website`. `--dry-run` changes nothing on Railway; `--skip-checks`, `--allow-dirty` and `--any-branch` lift the guards. It publishes Windows installers only signed by the publisher (D-52): on Windows the whole run is refused, `--from` checks the signatures. Details: [the website README](../apps/website/README.md#deploy). |
+| `pnpm ship:web --channel beta\|production` | Pass `--version <v>` for beta. Deploys the channel's web app and its encrypted relay ([The web app and the relay](#the-web-app-and-the-relay)): preflight, `pnpm test:all` (unless it passed on this commit), Railway project and the two services' domains, the relay (bundle, image, smoke test), the web app (built with the relay's URL, image, smoke test). `--dry-run` builds and stages both images and changes nothing on Railway; `--skip-checks`, `--allow-dirty` and `--any-branch` lift the guards. |
 | `pnpm sign:release` | Signs the installers of the Beta release or Release run that waits for them and hands them back to the run (see "Signing a release"). Windows only; `--run <id>`, `--thumbprint <sha1>`, `--dry-run`, `--try <file>`. |
 | `pnpm test:live-ai` | The live AI checks against real models ([Live AI checks](#live-ai-checks)); needs a `GITEDIT_LIVE_*` key, skips everything without one. |
 | `pnpm railway:check` | Whether the Railway login or token reaches everything `pnpm ship` needs, without changing anything (the Railway check workflow). |
@@ -256,7 +268,7 @@ Release workflows run it in their job "Deploy the web app and the relay", after 
   visibility"; it cannot be made private again). Before that, check the first image: its layers are `node:22-alpine`
   plus `/app/relay.mjs` and nothing else, and `gh attestation verify oci://ghcr.io/<owner>/gitedit-relay:<version>
   --repo <owner>/gitedit.md` passes. Betas publish no image.
-- **From a machine:** `pnpm ship:web --channel beta` on an up-to-date `beta` (or `--channel production` on `stable`),
+- **From a machine:** `pnpm ship:web --channel beta --version <v>` with the signed installer’s version on an up-to-date `beta` (or `--channel production` on `stable`),
   with the Railway CLI logged in and linked as for `pnpm ship`.
 
 ## Live AI checks
@@ -362,6 +374,10 @@ Trusted People and install the package; uninstall it before installing from the 
     Release workflow needs it): the private half of an SSH key whose public half is a deploy key with write access
     (Settings › Deploy keys). Create it locally (`ssh-keygen -t ed25519 -N "" -f release-key`), add both halves, then
     delete the files. It must be the repository's only deploy key with write access.
+- **Environment `website`** for the [Website workflow](#website-deployments). Allow only the `develop`, `beta`
+  and `stable` branches, require the owner as reviewer and allow review of the owner's own runs. Give this
+  environment its own Railway project token (`RAILWAY_TOKEN`, or the Railway fallback above). Keep signing,
+  Store and deploy key credentials out of it. Run Website successfully on `develop` before the first app release.
 - **Environment `microsoft-store`** (for the [Microsoft Store](#microsoft-store) submission): deployment branch
   `stable` only. Secrets `MS_STORE_TENANT_ID`, `MS_STORE_CLIENT_ID`, `MS_STORE_CLIENT_SECRET` of the Entra
   application Partner Center lists under User management (setup in [Microsoft Store](#microsoft-store)).
@@ -374,12 +390,12 @@ Trusted People and install the package; uninstall it before installing from the 
   it "Ready for beta" and "Ready to release".
 - **Repository variables** (Settings › Secrets and variables › Actions › Variables, optional): `WEB_APP_URL` (such as
   `https://app.gitedit.md/`) and `WEB_DEMO_URL` (such as `https://app.gitedit.md/demo`), the website's links to the
-  web app and its demo. Both release workflows pass them to the website build (`VITE_WEB_APP_URL`,
+  web app and its demo. Website passes them to the site build (`VITE_WEB_APP_URL`,
   `VITE_WEB_DEMO_URL`); while one is not set, the website says "Web version coming soon" or leaves the demo out. Set
   them to the web service's domain (made by hand before its first deploy, see "Domains") just before the release
   that deploys it: the release deploys the website first, so the links lead nowhere for the few minutes until the web
   app is up, and a beta released in between would publish them early.
-  `WEB_DEPLOY`: `true` deploys the web app and the relay in both release workflows
+  See [Choosing a version](#choosing-a-version) for `RELEASE_MAJOR`. `WEB_DEPLOY` set to `true` deploys the web app and the relay in both release workflows
   ([The web app and the relay](#the-web-app-and-the-relay)); unset, they are not deployed.
 - **Rulesets** (Settings › Rules, D-50):
   - "develop, beta and stable": pull request required, merge commits only; bypass: deploy keys (always), so the
@@ -438,28 +454,27 @@ the owner may bypass its pull request rule only through a pull request (D-50). S
   it to `beta` with the next beta pull request; the checks run again on the open pull request.
 - **The Release workflow did not start** after a merge into `stable` (GitHub lost the push event, such as in an
   Actions outage): Actions > Release > Run workflow, branch `stable`. It releases `stable`'s head as the push would
-  have; with nothing under `## Next` it stops at the release commit.
+  have. A promotion without app changes ends before the build.
 - **The Beta release workflow fails:** re-run the failed jobs. The version is computed again from the bucket, so a
   failed beta's number is used again.
-- **The Release workflow fails before publishing** (build, upload): re-run the failed jobs. The release commit is
-  reused, and so is the version: when `apps/desktop/package.json` is ahead of the newest published version, the next
-  run ships that version again instead of skipping it.
-- **"Merge stable into beta" or "… into develop" fails:** another file than the release notes conflicts. The release
+- **The Release workflow fails before publishing** (build, upload): re-run the failed jobs. The rerun recognises the
+  release commit directly above the original promotion and reuses the same version. Finish publishing that
+  commit before merging another release.
+- **"Merge stable into beta" or "… into develop" fails:** a file conflicts. The release
   itself goes on. Merge `stable` into that branch by hand (into `develop` through a pull request; into `beta` the owner
   pushes the merge with `git merge --no-ff -m "Merge stable into beta" origin/stable`, a message the Beta release
   workflow skips, while the `beta` checks and "develop, beta and stable" rulesets are Disabled (see "Releasing from a
   machine"); git's own "Merge branch
-  'stable' into beta" would release a beta) and keep the new entries under `## Next`.
+  'stable' into beta" would release a beta) and retain new fragments. For a modify/delete conflict, check the
+  published section and drop the consumed fragment.
 - **"Merge stable into …" fails in its Push job** with "Not pushed": the branch moved after the merge job, or the
   merge is not what was asked for. Re-run that call's Merge job (Push runs again after it), not the whole run: the
   merge is made again on the branch as it is. "RELEASE_DEPLOY_KEY is empty here" (or a 403 for `github-actions[bot]`
   on the push) means the key did not reach the job: `release.yml` must call `merge-back.yml` with `secrets: inherit`.
   A re-run uses the workflow files of the release's own commit, so merge `stable` into `develop` by hand through a pull
-  request (`git merge --no-ff origin/stable`, then `pnpm release:commit merge-notes <version> origin/stable` and
-  `check-merge`); `beta` gets it with the next beta pull request.
-- **An entry shows up in the next release again:** the back-merge matches entries by their text, so one reworded on
-  `develop` after the beta was cut stays under `## Next`. The job's log lists every entry it kept ("kept: ..."); remove
-  the old one from `## Next` through a pull request.
+  request (`git merge --no-ff origin/stable`). The next beta pull request brings it to `beta`.
+- **The production feed and tag disagree:** finish the missing publish or tag job before a new release. The
+  planner stops here so a partial deployment cannot cause a second bump.
 - **"Sign the installer" warns that the runner could not sign:** its log says why (secrets missing, SimplySign did not
   connect, signtool failed); the run then waits for the PC. Sign there with `pnpm sign:release`, and fix the cause
   for the next release (a reset SimplySign needs the new `CERTUM_OTPAUTH`, a renewed certificate the new
@@ -471,8 +486,8 @@ the owner may bypass its pull request rule only through a pull request (D-50). S
   then re-run all jobs (re-running only the failed check takes the same files again).
 - **The deploy fails after the upload** (website, smoke test): re-run the failed jobs. Shipping the same version again
   replaces its uploads.
-- **The Railway token no longer works:** create a new one, replace `RAILWAY_TOKEN` in both environments, run the
-  Railway check.
+- **The Railway token no longer works:** replace `RAILWAY_TOKEN` in each affected environment. Check the
+  app credentials with the Railway check and the site credentials with the Website workflow.
 - **"Submit to the Microsoft Store" fails:** the website release is not affected. "pending submission": finish or delete
   it in Partner Center, then re-run the job. "refused the token" (401): the key in `MS_STORE_CLIENT_SECRET` expired or
   the Entra application lost its Partner Center role (setup in [Microsoft Store](#microsoft-store)). "CommitFailed"

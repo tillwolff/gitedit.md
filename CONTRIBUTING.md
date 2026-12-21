@@ -235,11 +235,11 @@ have the right to submit it. Sign off every commit with `git commit -s`, which a
 
 ## Release notes
 
-[docs/RELEASE_NOTES.md](docs/RELEASE_NOTES.md) is for end users and feeds the website's release notes page (D-29).
-A pull request with a change users notice adds a bullet under `## Next` (`### New`, `### Improved`, `### Fixed` or
-`### Security`), in plain words and without requirement IDs or internals. Leave `## Next` and the version in
-`apps/desktop/package.json` as they are: the release workflow renames `## Next` to the new version when it releases
-(D-47). Betas have no release notes. The format is described at the top of the file.
+For each change app users notice, add one file such as `docs/changes/search-results.fixed.md`. Write a single
+paragraph in plain words. Use `.new.md` for features, or `.improved.md`, `.fixed.md` or `.security.md` for patches.
+See [docs/RELEASE_NOTES.md](docs/RELEASE_NOTES.md) for the format. No file is needed for an invisible technical
+change, tests, documentation or the website. The production workflow assembles the notes and sets the version.
+Leave `## Next` empty and the version in `apps/desktop/package.json` unchanged.
 
 ## Branches and releases
 

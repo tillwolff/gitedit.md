@@ -10,6 +10,6 @@
 
 - [ ] Branched from `develop` as `increment/<topic>`, and this pull request targets `develop`
 - [ ] `pnpm typecheck`, `pnpm lint` and `pnpm test` pass (plus `pnpm e2e` for changes to the shell, app or services)
-- [ ] A bullet under `## Next` in `docs/RELEASE_NOTES.md` if users notice the change
+- [ ] A [release note](docs/RELEASE_NOTES.md) in `docs/changes/<topic>.<new|improved|fixed|security>.md` for each change app users notice
 - [ ] Every commit is signed off (`git commit -s`), see [CONTRIBUTING.md](https://github.com/tillwolff/gitedit.md/blob/develop/CONTRIBUTING.md#license-and-sign-off)
 - [ ] First contribution only: I have read the GitEdit.md CLA (CLA.md) and agree to it.

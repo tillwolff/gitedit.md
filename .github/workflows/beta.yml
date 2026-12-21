@@ -1,13 +1,13 @@
 # A beta release (D-41, D-47): GitEdit.md Beta, released when the owner's pull request from develop into beta is merged
-# (its tests ran on that pull request, beta-pr.yml). docs/RELEASING.md describes it. Betas have no release notes and no
-# version commit: the version is the next beta after the published ones (pnpm release:version beta), set at build time.
+# (its tests ran on that pull request, beta-pr.yml). docs/RELEASING.md describes it. Beta builds show pending notes in Settings
+# without a version commit. Desktop and web both use the same number from pnpm release:version beta (#187).
 # The Release workflow's merge of stable back into beta starts no beta: the version job skips it.
 # Between build and publish, sign.yml signs the installer on a Windows runner (D-52; if it cannot, it waits for
 # `pnpm sign:release` on the maintainer's PC) and checks the signature.
 # After publish, the web job deploys the beta web app, its relay and its sandbox origin (`pnpm ship:web`, services
 # web-beta, relay-beta and web-beta-sandbox, D-60), only while the repository variable WEB_DEPLOY is `true`.
 #
-# Secrets of the `beta` environment, which only the beta branch may use: RAILWAY_TOKEN (the version, publish and web
+# Secrets of the `beta` environment, which only the beta branch may use: RAILWAY_TOKEN (the version, upload and web
 # deploy steps). The release deploy key is NOT one of them, because it may bypass stable's rulesets: the tag job pushes the
 # beta tag with the workflow's own token: no ruleset restricts creating v*-beta.* tags, and "Tags: no update or deletion"
 # lets nobody move or delete one (D-50).
@@ -20,11 +20,10 @@ on:
 permissions: {}
 
 # Shared with release.yml: every deploy writes both channels' downloads into the website.
-# The Release workflow's back-merge push has nothing to do: it gets a group of its own, so that it never takes the one
-# waiting place in the queue from a real release and has it cancelled.
+# Back-merges and release commits use their own group so they do not wait behind signing.
 concurrency:
   group: "${{ startsWith(github.event.head_commit.message, 'Merge stable into beta') && format('noop-{0}', github.run_id) || 'release' }}"
-  cancel-in-progress: false
+  queue: max
 
 jobs:
   version:
@@ -46,19 +45,28 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           install: 'false'
-      - uses: ./.github/actions/railway-cli
-      - id: version
+      - id: plan
         env:
+          RELEASE_MAJOR: ${{ vars.RELEASE_MAJOR }}
+        run: node scripts/release-commit.mjs plan --beta --base HEAD^1
+      - uses: ./.github/actions/railway-cli
+        if: steps.plan.outputs.action == 'release'
+      - id: version
+        if: steps.plan.outputs.action == 'release'
+        env:
+          RELEASE_MAJOR: ${{ vars.RELEASE_MAJOR }}
           RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
           RAILWAY_API_TOKEN: ${{ secrets.RAILWAY_API_TOKEN }}
           RAILWAY_PROJECT_ID: ${{ secrets.RAILWAY_PROJECT_ID }}
         run: |
+          set -o pipefail
           node scripts/release-version.mjs beta | tee version.log
           echo "version=$(tail -1 version.log)" >> "$GITHUB_OUTPUT"
 
   build:
     name: Build the Windows installer
     needs: version
+    if: needs.version.outputs.version != ''
     runs-on: windows-2025
     timeout-minutes: 60
     permissions:
@@ -97,8 +105,8 @@ jobs:
       build-artifact-id: ${{ needs.build.outputs.artifact-id }}
       artifact-name: installers-beta-${{ needs.version.outputs.version }}
 
-  publish:
-    name: Publish
+  upload:
+    name: Upload signed installers
     needs: [version, sign]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -115,16 +123,27 @@ jobs:
         with:
           artifact-ids: ${{ needs.sign.outputs.artifact-id }}
           path: ship-out
-      - name: Upload, deploy the website, smoke test
+      - name: Upload the signed installers and update the manifest
         env:
+          VITE_WEB_APP_URL: ${{ vars.WEB_APP_URL }}
+          VITE_WEB_DEMO_URL: ${{ vars.WEB_DEMO_URL }}
           RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
           RAILWAY_API_TOKEN: ${{ secrets.RAILWAY_API_TOKEN }}
           RAILWAY_PROJECT_ID: ${{ secrets.RAILWAY_PROJECT_ID }}
-          # The website's links to the web app and its demo (apps/website README "Configuration"); empty: "Coming soon".
-          VITE_WEB_APP_URL: ${{ vars.WEB_APP_URL }}
-          VITE_WEB_DEMO_URL: ${{ vars.WEB_DEMO_URL }}
           VERSION: ${{ needs.version.outputs.version }}
-        run: pnpm ship --channel beta --version "$VERSION" --from ship-out --any-branch --no-tag
+        run: pnpm ship --channel beta --version "$VERSION" --from ship-out --any-branch --no-tag --upload-only
+
+  publish:
+    name: Refresh downloads and feeds
+    needs: [version, upload]
+    permissions:
+      contents: read
+      deployments: read
+    uses: ./.github/workflows/website.yml
+    secrets: inherit
+    with:
+      refresh: true
+      beta-version: ${{ needs.version.outputs.version }}
 
   web:
     name: Deploy the web app and the relay
@@ -148,7 +167,8 @@ jobs:
           RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
           RAILWAY_API_TOKEN: ${{ secrets.RAILWAY_API_TOKEN }}
           RAILWAY_PROJECT_ID: ${{ secrets.RAILWAY_PROJECT_ID }}
-        run: pnpm ship:web --channel beta --any-branch --skip-checks
+          VERSION: ${{ needs.version.outputs.version }}
+        run: pnpm ship:web --channel beta --version "$VERSION" --any-branch --skip-checks
 
   tag:
     name: Tag

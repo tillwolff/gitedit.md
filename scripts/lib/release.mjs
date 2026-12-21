@@ -4,7 +4,7 @@
 
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { compareVersions } from '../../apps/website/src/release-notes.ts';
+import { compareVersions } from '../../packages/markdown/src/release-notes.ts';
 import { root } from './run.mjs';
 
 export { compareVersions };
@@ -51,16 +51,11 @@ export function branchProblem(channel, branch, version) {
   return `${channel === 'beta' ? 'A beta' : 'Production'} ships from ${releaseBranch(channel, version)} or ${BASE_BRANCHES[channel]}, not from ${branch || 'a detached HEAD'} (docs/RELEASING.md).`;
 }
 
-/**
- * The next beta version: `<minor after the production version>.0-beta.<n>`, `n` one more than the highest beta of that
- * minor in `published` (1 for the first). After production 0.11.0 the betas go on at 0.12.0-beta.1; a patch release
- * (0.11.1) keeps them at 0.12.0. Never below a beta in `published`, so installed betas always find the next one newer.
- */
-export function nextBetaVersion(productionVersion, published) {
-  const release = RELEASE.exec(productionVersion);
-  if (!release) throw new Error(`Not a production version: ${productionVersion}`);
+/** Count up on the planned production target (#187). Never go backwards after a revert or a hotfix (D-41). */
+export function nextBetaVersion(target, published) {
+  if (!RELEASE.test(target)) throw new Error(`Not a production version: ${target}`);
   const betas = published.filter((version) => BETA.test(version)).sort(compareVersions);
-  let base = `${release[1]}.${Number(release[2]) + 1}.0`;
+  let base = target;
   const newest = betas.at(-1);
   const newestBase = newest?.split('-beta.')[0];
   if (newestBase && compareVersions(newestBase, base) > 0) base = newestBase;
@@ -68,12 +63,37 @@ export function nextBetaVersion(productionVersion, published) {
   return `${base}-beta.${Math.max(0, ...numbers) + 1}`;
 }
 
-/**
- * The version of a beta built on this machine without shipping it (`pnpm build:installer --channel beta`): `-beta.0`
- * of the next minor, older than every beta `pnpm ship` publishes, so such a copy updates to the next real beta.
+/** Only reuse the version of this exact build on a rerun, including a failed publish before tagging (#187). */
+export function betaForCommit(commit, tagsAtCommit, manifest) {
+  const tagged = tagsAtCommit
+    .filter((version) => BETA.test(version))
+    .sort(compareVersions)
+    .at(-1);
+  const uploaded = newestFirst(manifest).find(
+    (version) => BETA.test(version) && Object.values(manifest.versions[version]).some((entry) => entry.commit === commit),
+  );
+  if (tagged && uploaded && tagged !== uploaded) throw new Error('The beta tag and upload for this commit disagree.');
+  return tagged ?? uploaded;
+}
+
+/** Never expose an unfinished upload during an independent website deployment (#187).
+ * Only the releasing workflow may refresh its own channel before its tag exists.
  */
-export function localBetaVersion(productionVersion) {
-  return nextBetaVersion(productionVersion, []).replace(/-beta\.1$/, '-beta.0');
+export function websiteNotesRef(manifests, tags, releaseSha, betaVersion) {
+  const latest = newestFirst(manifests.production)[0];
+  const beta = newestFirst(manifests.beta)[0];
+  if (!RELEASE.test(latest)) throw new Error('Missing or invalid production download version.');
+  if (releaseSha && !/^[0-9a-f]{40}$/.test(releaseSha)) throw new Error('Invalid production release commit.');
+  if (betaVersion && betaVersion !== beta) throw new Error('The beta release and newest download disagree.');
+  if (beta && (!BETA.test(beta) || (!betaVersion && !tags.includes(`v${beta}`))))
+    throw new Error('Finish tagging the latest beta before deploying the website.');
+  if (!releaseSha && !tags.includes(`v${latest}`)) throw new Error('Finish tagging the production release before deploying the website.');
+  return releaseSha || `refs/tags/v${latest}`;
+}
+
+/** Local installers precede the first published beta of their target. */
+export function localBetaVersion(target) {
+  return nextBetaVersion(target, []).replace(/-beta\.1$/, '-beta.0');
 }
 
 /** Versions of a manifest, newest first. */

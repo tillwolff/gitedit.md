@@ -9,6 +9,7 @@ goes through this package, so the editor, renderer, diff, link index and tree al
 
 | File | What it holds |
 | --- | --- |
+| `src/release-notes.ts` | Dependency-free release note parser and fragments for Settings, website and release workflows (`./release-notes`, #183, #187) |
 | `src/extensions.ts` | `PARSER_VERSION`, `markdownExtensions()` (GFM, YAML front matter, GitHub math, syntax capture), `markdownExtensionsFor(text)`, `fragmentExtensions()` |
 | `src/math/` | `micromark-extension-github-math`: `githubMath()` (micromark), `githubMathFromMarkdown()` / `githubMathToMarkdown()` (mdast-util-math compatible nodes, delimiter form in `data.math`), `mathOf(node)` |
 | `src/syntax.ts` | records exact link/image/reference/definition sub-ranges (`data.syntax`, offsets relative to the node start) |

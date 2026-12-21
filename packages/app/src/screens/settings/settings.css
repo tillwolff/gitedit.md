@@ -1021,3 +1021,88 @@
   font-size: var(--ge-fs-120);
   color: var(--ge-text-tertiary);
 }
+
+/* The version stays visible while readers scroll through older releases (#183). */
+.ge-settings-version {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 14px 18px;
+  border: 1px solid var(--ge-border);
+  border-radius: var(--ge-radius-8);
+}
+.ge-settings-version__name,
+.ge-settings-version__message,
+.ge-settings-history time {
+  color: var(--ge-text-secondary);
+  font-size: var(--ge-fs-125);
+}
+.ge-settings-version__number {
+  margin-top: 4px;
+  font: var(--ge-weight-medium) 18px var(--ge-font-mono);
+  user-select: text;
+}
+.ge-settings-version__message {
+  min-height: 20px;
+  margin-top: 6px;
+}
+.ge-settings-history-title {
+  margin: 4px 0 12px;
+  font-size: 18px;
+  font-weight: var(--ge-weight-semibold);
+}
+.ge-settings-history {
+  max-height: max(240px, calc(100dvh - 408px));
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  border-block: 1px solid var(--ge-border);
+  font-size: var(--ge-fs-140);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.ge-settings-history:focus-visible {
+  outline: var(--ge-focus-width) solid var(--ge-focus-color);
+  outline-offset: var(--ge-focus-offset);
+}
+.ge-settings-history article {
+  padding: 20px 16px 22px 0;
+}
+.ge-settings-history article + article {
+  border-top: 1px solid var(--ge-border-subtle);
+}
+.ge-settings-history header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ge-settings-history h4 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: var(--ge-weight-semibold);
+}
+.ge-settings-history time {
+  margin-left: auto;
+}
+.ge-settings-history h5 {
+  margin: 16px 0 6px;
+  font-size: inherit;
+  font-weight: var(--ge-weight-semibold);
+}
+.ge-settings-history ul {
+  margin: 0;
+  padding-left: 20px;
+}
+.ge-settings-history li + li {
+  margin-top: 8px;
+}
+.ge-settings-history a {
+  color: inherit;
+  text-underline-offset: 3px;
+}
+.ge-settings-history code {
+  font: var(--ge-fs-130) var(--ge-font-mono);
+}

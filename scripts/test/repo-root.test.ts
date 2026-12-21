@@ -1,70 +1,116 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
-/**
- * D-50: the Release workflow's merge job runs the released `release-commit.mjs` (a checkout of stable) against a
- * checkout of the branch it merges into, through `GITEDIT_REPO_ROOT`, so no unreleased code runs in a release.
- */
-
+// Exercise the real CLI against a disposable repository. No tags, network, or edits to this checkout (#187).
 const script = resolve(import.meta.dirname, '../release-commit.mjs');
-const notes = (next: string, released: string) =>
-  [
-    '# Release notes',
-    '',
-    'Maintainer notes.',
-    '',
-    '## Next',
-    '',
-    next,
-    '',
-    released,
-    '## 0.10.1 (2026-10-20)',
-    '',
-    '### Fixed',
-    '',
-    '- Fixed a thing.',
-    '',
-  ].join('\n');
-
 const dirs: string[] = [];
 afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 function git(cwd: string, ...args: string[]) {
-  return execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd, encoding: 'utf8' }).trim();
+  return execFileSync('git', ['-c', 'core.autocrlf=false', ...args], {
+    cwd,
+    encoding: 'utf8',
+    env: { ...process.env, GIT_AUTHOR_NAME: 'test', GIT_AUTHOR_EMAIL: 'test@example.com', GIT_COMMITTER_NAME: 'test', GIT_COMMITTER_EMAIL: 'test@example.com' },
+  }).trim();
 }
 
-describe('GITEDIT_REPO_ROOT', () => {
-  it('lets release-commit.mjs write and check the release notes of another checkout', () => {
+describe('promotion and merge-back (#187, D-50)', () => {
+  it.each([
+    ['website', 'develop', 'pin-website'],
+    ['release', 'stable', 'select-release'],
+  ])('pins %s to a first-parent commit before running project code (#187, D-50)', (workflow, branch, anchor) => {
+    const yaml = readFileSync(resolve(import.meta.dirname, `../../.github/workflows/${workflow}.yml`), 'utf8');
+    const script = yaml.split(`run: &${anchor} |\n`)[1]?.split('\n      - ')[0];
+    expect(script).toContain('git switch --detach');
+    expect(yaml).toContain(`ref: refs/heads/${branch}`);
+    expect(yaml).not.toMatch(/^ {10}ref: \$\{\{ (?:steps\.source|needs\.(?:commit|check))\.outputs\./m);
+
+    const repo = mkdtempSync(join(tmpdir(), 'gitedit-pin-'));
+    dirs.push(repo);
+    git(repo, 'init', '-q', '-b', branch);
+    git(repo, 'commit', '-qs', '--allow-empty', '-m', 'approved');
+    const approved = git(repo, 'rev-parse', 'HEAD');
+    git(repo, 'checkout', '-qb', 'increment/change');
+    git(repo, 'commit', '-qs', '--allow-empty', '-m', 'topic');
+    const topic = git(repo, 'rev-parse', 'HEAD');
+    git(repo, 'checkout', '-q', branch);
+    git(repo, 'merge', '--signoff', '--no-ff', '-m', 'reviewed merge', 'increment/change');
+    const merged = git(repo, 'rev-parse', 'HEAD');
+
+    // Run the workflow's actual Bash block. Git supplies its own Bash on Windows.
+    const select = (source: string) =>
+      spawnSync('git', ['-c', 'alias.pin-source=!bash -eo pipefail -s', 'pin-source'], {
+        cwd: repo,
+        env: { ...process.env, SOURCE: source },
+        input: script,
+        encoding: 'utf8',
+      });
+    for (const invalid of [topic, 'HEAD', `${approved}\n${merged}`]) {
+      expect(select(invalid).stdout).toContain('::error::');
+      expect(git(repo, 'rev-parse', 'HEAD')).toBe(merged);
+    }
+    expect(select(merged).status).toBe(0);
+    expect(select(approved).status).toBe(0);
+    expect(git(repo, 'rev-parse', 'HEAD')).toBe(approved);
+  });
+
+  it('skips a site-only merge, consumes only released fragments, preserves newer notes and retries the release', () => {
     const repo = mkdtempSync(join(tmpdir(), 'gitedit-root-'));
     dirs.push(repo);
+    const run = (...args: string[]) =>
+      execFileSync(process.execPath, [script, ...args], {
+        cwd: repo,
+        encoding: 'utf8',
+        env: { ...process.env, GITEDIT_REPO_ROOT: repo, RELEASE_MAJOR: '', GITHUB_OUTPUT: '', GITHUB_STEP_SUMMARY: '' },
+      });
+    const file = (name: string, text: string) => {
+      const path = join(repo, name);
+      mkdirSync(resolve(path, '..'), { recursive: true });
+      writeFileSync(path, text);
+    };
+    const commit = (subject: string) => {
+      git(repo, 'add', '.');
+      git(repo, 'commit', '-q', '-s', '-m', subject);
+    };
     git(repo, 'init', '-q', '-b', 'develop');
-    git(repo, 'config', 'core.autocrlf', 'false');
-    // The scripts read the root package.json (the Node version they need).
     copyFileSync(resolve(import.meta.dirname, '../../package.json'), join(repo, 'package.json'));
-    mkdirSync(join(repo, 'docs'));
-    const notesPath = join(repo, 'docs', 'RELEASE_NOTES.md');
-    writeFileSync(notesPath, notes('### New\n\n- A thing.', ''));
-    git(repo, 'add', '.');
-    git(repo, 'commit', '-q', '-m', 'base');
-    git(repo, 'checkout', '-q', '-b', 'stable');
-    writeFileSync(notesPath, notes('', '## 0.11.0 (2026-12-06)\n\n### New\n\n- A thing.\n'));
-    git(repo, 'commit', '-q', '-am', 'chore(desktop): release 0.11.0');
+    file('apps/desktop/package.json', '{\n  "version": "0.10.1"\n}\n');
+    file('docs/RELEASE_NOTES.md', '## Next\n\n## 0.10.1 (2026-10-20)\n\nMaintenance.\n');
+    commit('base');
+    file('apps/website/index.html', 'Website');
+    commit('site');
+    expect(run('apply', '--base', 'HEAD^1', '--published', '0.10.1')).toContain('No app changes');
+    expect(git(repo, 'status', '--porcelain')).toBe('');
+    git(repo, 'checkout', '-q', '-b', 'increment/refactor');
+    file('packages/git/src/main.ts', 'technical');
+    commit('internal refactor');
     git(repo, 'checkout', '-q', 'develop');
-    writeFileSync(notesPath, notes('### New\n\n- A thing.\n\n### Fixed\n\n- A newer fix.', ''));
-    git(repo, 'commit', '-q', '-am', 'newer entry');
-
-    // Both sides changed the release notes, so git stops with a conflict there, as in the workflow.
-    expect(() => git(repo, 'merge', '--no-ff', '--no-commit', 'stable')).toThrow('Command failed');
-    const env = { ...process.env, GITEDIT_REPO_ROOT: repo };
-    execFileSync(process.execPath, [script, 'merge-notes', '0.11.0', 'stable'], { cwd: repo, env, stdio: 'pipe' });
-    execFileSync(process.execPath, [script, 'check-merge', '0.11.0', 'stable'], { cwd: repo, env, stdio: 'pipe' });
-
-    const merged = readFileSync(notesPath, 'utf8');
-    expect(merged).toMatch(/## Next\n\n### Fixed\n\n- A newer fix\.\n\n## 0\.11\.0 \(2026-12-06\)\n\n### New\n\n- A thing\./);
+    git(repo, 'merge', '--signoff', '--no-ff', '-m', 'Merge pull request #123 from owner/increment/refactor', 'increment/refactor');
+    const preview = run('plan', '--base', 'HEAD^1', '--beta');
+    expect(preview).toContain('0.10.2-beta.1');
+    expect(preview).toContain('#123');
+    file('apps/web/index.html', 'feature');
+    file('docs/changes/search.new.md', 'Search the repository.');
+    commit('feature');
+    git(repo, 'branch', 'stable');
+    file('docs/changes/next.fixed.md', 'Another fix.');
+    commit('later fix');
+    git(repo, 'checkout', '-q', 'stable');
+    const apply = () => run('apply', '--base', 'HEAD^1', '--published', '0.10.1', '--date', '2026-12-06');
+    expect(apply()).toContain('0.11.0 (minor)');
+    expect(git(repo, 'diff', '--name-only')).toContain('docs/changes/search.new.md');
+    commit('chore(desktop): release 0.11.0');
+    expect(apply()).toContain('Ship 0.11.0 again');
+    expect(git(repo, 'status', '--porcelain')).toBe('');
+    git(repo, 'checkout', '-q', 'develop');
+    git(repo, 'merge', '--signoff', '--no-ff', '-m', 'Merge stable into develop', 'stable');
+    expect(git(repo, 'ls-files', 'docs/changes')).toBe('docs/changes/next.fixed.md');
+    expect(run('notes', '0.11.0').trim()).toBe('### New\n\n- Search the repository.');
+    expect(readFileSync(join(repo, 'apps/desktop/package.json'), 'utf8')).toContain('0.11.0');
   });
 });

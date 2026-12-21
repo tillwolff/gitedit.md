@@ -139,6 +139,9 @@ the shared app's real services.
   never on the start page (`NOT_ON_START_PAGE`); a Playwright test checks a first visit. The workspace, markdown and
   checks workers start on their first use, which is when a repository opens (`src/lazy-workers.ts`; `data-workers` on
   `<html>` says `idle` or `started`), and the mock services load only for a demo that cannot run on the real ones.
+- **Version (#183, #187).** A production build uses the desktop package version. For `VITE_CHANNEL=beta`,
+  `ship:web --version` passes the installer's exact number as `VITE_BETA_VERSION`. Settings and `/build.json`
+  report that version. `verify:web` uses it again when rebuilding a beta.
 - **Reproducible builds and the source of each version (AGPL-3.0 section 13).** The build writes `/build.json`
   (version, commit, relay, channel; `GITEDIT_SOURCE_COMMIT` or the checkout's `HEAD`), and About and "How this works"
   link the source tree of that commit. The same commit builds the same bytes from any checkout on Linux (`pnpm

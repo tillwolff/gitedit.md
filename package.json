@@ -31,6 +31,7 @@
     "ship": "node scripts/ship.mjs",
     "ship:beta": "node scripts/ship.mjs --channel beta",
     "ship:production": "node scripts/ship.mjs --channel production",
+    "ship:website": "node scripts/ship.mjs --website-only",
     "ship:web": "node scripts/ship-web.mjs",
     "verify:web": "node scripts/verify-web.mjs",
     "check:web-reproducible": "node scripts/check-web-reproducible.mjs",
