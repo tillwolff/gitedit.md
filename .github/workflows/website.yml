@@ -34,7 +34,9 @@ concurrency:
 
 jobs:
   check:
-    if: inputs.refresh || github.ref == 'refs/heads/develop'
+    if: |
+      (!inputs.refresh && github.ref == 'refs/heads/develop') ||
+      (inputs.refresh && (github.ref == 'refs/heads/beta' || github.ref == 'refs/heads/stable'))
     name: Test the website
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -68,10 +70,24 @@ jobs:
           fi
           echo "sha=$SOURCE" >> "$GITHUB_OUTPUT"
           echo "Website source: $SOURCE" >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Start from a fixed protected branch. Check the deployment against its main history before
+      # running any project code or opening caches, including after the owner's approval.
+      - &checkout-develop
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ steps.source.outputs.sha }}
+          ref: refs/heads/develop
+          fetch-depth: 0
           persist-credentials: false
+      - name: Select the website commit to test
+        shell: bash
+        env:
+          SOURCE: ${{ steps.source.outputs.sha }}
+        run: &pin-website |
+          if [[ ! "$SOURCE" =~ ^[0-9a-f]{40}$ ]] || ! git rev-list --first-parent HEAD | grep -Fx -- "$SOURCE" > /dev/null; then
+            echo "::error::The requested commit is not on the protected branch's first-parent history."
+            exit 1
+          fi
+          git switch --detach "$SOURCE"
       - uses: ./.github/actions/setup
       - run: pnpm vitest run --project website
       - run: pnpm --filter @gitedit/e2e exec playwright install --with-deps chromium
@@ -84,11 +100,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.check.outputs.source }}
-          fetch-depth: 0
-          persist-credentials: false
+      - *checkout-develop
+      - name: Select the tested website commit
+        shell: bash
+        env:
+          SOURCE: ${{ needs.check.outputs.source }}
+        run: *pin-website
       - uses: ./.github/actions/setup
       - uses: ./.github/actions/railway-cli
       - name: Deploy the tested site with both channels' downloads and smoke-test the live feeds

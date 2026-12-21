@@ -34,7 +34,6 @@ export interface Release {
 }
 
 const VERSION_HEADING = /^## (\d+\.\d+\.\d+) \((\d{4}-\d{2}-\d{2})\)$/;
-const COMMENT = /^<!--.*-->$/;
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
@@ -65,6 +64,7 @@ export function parseReleaseNotes(markdown: string): Release[] {
   let release: { version: string | null; date: string | null; summary: string[]; groups: { title: ReleaseGroupTitle; items: string[] }[] } | null = null;
   let group: { title: ReleaseGroupTitle; items: string[] } | null = null;
   let item: string[] | null = null;
+  let commentLine = 0;
   // The summary paragraph is open until a blank line, a group or an item.
   let inSummary = false;
 
@@ -90,6 +90,20 @@ export function parseReleaseNotes(markdown: string): Release[] {
       throw new Error(`Release notes, line ${index + 1}: ${message} ("${line}").`);
     };
 
+    // A standalone comment can span lines, even ones that look like version headings.
+    if (commentLine || line.startsWith('<!--')) {
+      const end = line.indexOf('-->', commentLine ? 0 : 4);
+      if (!commentLine) {
+        closeItem();
+        inSummary = false;
+        commentLine = index + 1;
+      }
+      if (end !== -1) {
+        if (end + 3 !== line.length) fail('a comment must end on its own line');
+        commentLine = 0;
+      }
+      return;
+    }
     if (line.startsWith('## ')) {
       closeItem();
       finish();
@@ -112,7 +126,7 @@ export function parseReleaseNotes(markdown: string): Release[] {
     }
     // The title and the maintainer notes before the first section are not part of the page.
     if (!release) return;
-    if (line === '' || COMMENT.test(line)) {
+    if (line === '') {
       closeItem();
       inSummary = false;
       return;
@@ -142,12 +156,11 @@ export function parseReleaseNotes(markdown: string): Release[] {
     release.summary.push(line.trim());
     inSummary = true;
   });
+  if (commentLine) throw new Error(`Release notes, line ${commentLine}: unclosed comment.`);
   closeItem();
   finish();
   return releases;
 }
-
-const INLINE = /`([^`]+)`|\*\*(.+?)\*\*|\[([^\]]+)\]\(([^)\s]+)\)/g;
 
 export type ReleaseInline =
   | { kind: 'text' | 'code'; text: string }
@@ -157,17 +170,39 @@ export type ReleaseInline =
 /** The inline subset shared by the website renderer and the app's React elements (#183). */
 export function releaseInline(text: string): ReleaseInline[] {
   const parts: ReleaseInline[] = [];
+  const token = /`([^`]+)`|\*\*(.+?)\*\*|\[/g;
+  const urlStop = /[)\s]/g;
+  let labelEnd = -1;
+  let urlEnd = -1;
   let last = 0;
-  for (const match of text.matchAll(INLINE)) {
-    if (match.index > last) parts.push({ kind: 'text', text: text.slice(last, match.index) });
-    const [, code, bold, label, href] = match;
-    if (code !== undefined) parts.push({ kind: 'code', text: code });
-    else if (bold !== undefined) parts.push({ kind: 'bold', children: releaseInline(bold) });
-    else if (label !== undefined && href !== undefined) {
+  for (let match = token.exec(text); match; match = token.exec(text)) {
+    const [, code, bold] = match;
+    let part: ReleaseInline;
+    if (code !== undefined) part = { kind: 'code', text: code };
+    else if (bold !== undefined) part = { kind: 'bold', children: releaseInline(bold) };
+    else {
+      // Reuse each closing delimiter until we pass it. Repeated unmatched openers must
+      // never rescan the rest of the paragraph for a closing bracket or parenthesis.
+      const start = token.lastIndex;
+      if (labelEnd < start) {
+        labelEnd = text.indexOf(']', start);
+        if (labelEnd < 0) labelEnd = text.length;
+      }
+      if (labelEnd === start || text[labelEnd + 1] !== '(') continue;
+      const urlStart = labelEnd + 2;
+      if (urlEnd < urlStart) {
+        urlStop.lastIndex = urlStart;
+        urlEnd = urlStop.exec(text)?.index ?? text.length;
+      }
+      if (urlEnd === urlStart || text[urlEnd] !== ')') continue;
+      const href = text.slice(urlStart, urlEnd);
       if (!/^https?:\/\//.test(href)) throw new Error(`Release notes: links must be absolute http(s) URLs, got "${href}".`);
-      parts.push({ kind: 'link', href, children: releaseInline(label) });
+      part = { kind: 'link', href, children: releaseInline(text.slice(start, labelEnd)) };
+      token.lastIndex = urlEnd + 1;
     }
-    last = match.index + match[0].length;
+    if (match.index > last) parts.push({ kind: 'text', text: text.slice(last, match.index) });
+    parts.push(part);
+    last = token.lastIndex;
   }
   if (last < text.length) parts.push({ kind: 'text', text: text.slice(last) });
   return parts;

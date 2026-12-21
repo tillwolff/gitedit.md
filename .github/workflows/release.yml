@@ -61,7 +61,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: stable
+          ref: refs/heads/stable
           fetch-depth: 0
           ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -147,10 +147,25 @@ jobs:
     outputs:
       artifact-id: ${{ steps.upload.outputs.artifact-id }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.commit.outputs.sha }}
+      # Use the protected branch as the trust root, even for a dispatch or retry. Verify the
+      # exact release before loading local actions, populating caches or running project code.
+      - &checkout-stable
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: &stable-source
+          ref: refs/heads/stable
+          fetch-depth: 0
           persist-credentials: false
+      - &pin-release
+        name: Select the release commit
+        shell: bash
+        env:
+          SOURCE: ${{ needs.commit.outputs.sha }}
+        run: &select-release |
+          if [[ ! "$SOURCE" =~ ^[0-9a-f]{40}$ ]] || ! git rev-list --first-parent HEAD | grep -Fx -- "$SOURCE" > /dev/null; then
+            echo "::error::The requested commit is not on the protected branch's first-parent history."
+            exit 1
+          fi
+          git switch --detach "$SOURCE"
       - uses: ./.github/actions/setup
       - run: pnpm ship --channel production --build-only --out ship-out --skip-checks --any-branch
       - id: upload
@@ -187,10 +202,8 @@ jobs:
     outputs:
       artifact-id: ${{ steps.upload.outputs.artifact-id }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.commit.outputs.sha }}
-          persist-credentials: false
+      - *checkout-stable
+      - *pin-release
       - uses: ./.github/actions/setup
       - run: pnpm build:store --out store-out
       - id: upload
@@ -225,9 +238,13 @@ jobs:
           fi
       - if: steps.configured.outputs.ready == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.commit.outputs.sha }}
-          persist-credentials: false
+        with: *stable-source
+      - if: steps.configured.outputs.ready == 'true'
+        name: Select the release commit
+        shell: bash
+        env:
+          SOURCE: ${{ needs.commit.outputs.sha }}
+        run: *select-release
       - if: steps.configured.outputs.ready == 'true'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -254,10 +271,8 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.commit.outputs.sha }}
-          persist-credentials: false
+      - *checkout-stable
+      - *pin-release
       - uses: ./.github/actions/setup
       - uses: ./.github/actions/railway-cli
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -297,10 +312,8 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.commit.outputs.sha }}
-          persist-credentials: false
+      - *checkout-stable
+      - *pin-release
       - uses: ./.github/actions/setup
       - uses: ./.github/actions/railway-cli
       - name: Deploy the relay and the web app, smoke test
@@ -327,10 +340,8 @@ jobs:
       id-token: write # the OIDC token Sigstore signs the attestation with
       attestations: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.commit.outputs.sha }}
-          persist-credentials: false
+      - *checkout-stable
+      - *pin-release
       - uses: ./.github/actions/setup
       - run: pnpm --filter @gitedit/relay build
       - name: Build and push
@@ -383,9 +394,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.commit.outputs.sha }}
+          ref: refs/heads/stable
           fetch-depth: 0
           ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
+      - *pin-release
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22

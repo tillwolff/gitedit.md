@@ -112,6 +112,11 @@ a newer site live during hotfixes and avoids publishing unreviewed changes. A pr
 new release commit directly because the tag is created after the smoke test. All three workflows share the
 release queue. A refresh runs under its caller's lock.
 
+The website jobs start from the protected `develop` branch. Before installing dependencies or running
+project code, each job checks that its selected commit is on the branch's first-parent history and switches
+to that exact commit. The production builds use the same check on `stable`. This lets a retry use an earlier
+approved commit while excluding commits that appeared only on a topic branch.
+
 ## Signing a release
 
 The Windows installers are signed with the owner's Certum open source code signing certificate (D-52). Its key stays

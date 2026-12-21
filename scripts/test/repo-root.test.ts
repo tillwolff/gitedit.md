@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -20,6 +20,45 @@ function git(cwd: string, ...args: string[]) {
 }
 
 describe('promotion and merge-back (#187, D-50)', () => {
+  it.each([
+    ['website', 'develop', 'pin-website'],
+    ['release', 'stable', 'select-release'],
+  ])('pins %s to a first-parent commit before running project code (#187, D-50)', (workflow, branch, anchor) => {
+    const yaml = readFileSync(resolve(import.meta.dirname, `../../.github/workflows/${workflow}.yml`), 'utf8');
+    const script = yaml.split(`run: &${anchor} |\n`)[1]?.split('\n      - ')[0];
+    expect(script).toContain('git switch --detach');
+    expect(yaml).toContain(`ref: refs/heads/${branch}`);
+    expect(yaml).not.toMatch(/^ {10}ref: \$\{\{ (?:steps\.source|needs\.(?:commit|check))\.outputs\./m);
+
+    const repo = mkdtempSync(join(tmpdir(), 'gitedit-pin-'));
+    dirs.push(repo);
+    git(repo, 'init', '-q', '-b', branch);
+    git(repo, 'commit', '-qs', '--allow-empty', '-m', 'approved');
+    const approved = git(repo, 'rev-parse', 'HEAD');
+    git(repo, 'checkout', '-qb', 'increment/change');
+    git(repo, 'commit', '-qs', '--allow-empty', '-m', 'topic');
+    const topic = git(repo, 'rev-parse', 'HEAD');
+    git(repo, 'checkout', '-q', branch);
+    git(repo, 'merge', '--signoff', '--no-ff', '-m', 'reviewed merge', 'increment/change');
+    const merged = git(repo, 'rev-parse', 'HEAD');
+
+    // Run the workflow's actual Bash block. Git supplies its own Bash on Windows.
+    const select = (source: string) =>
+      spawnSync('git', ['-c', 'alias.pin-source=!bash -eo pipefail -s', 'pin-source'], {
+        cwd: repo,
+        env: { ...process.env, SOURCE: source },
+        input: script,
+        encoding: 'utf8',
+      });
+    for (const invalid of [topic, 'HEAD', `${approved}\n${merged}`]) {
+      expect(select(invalid).stdout).toContain('::error::');
+      expect(git(repo, 'rev-parse', 'HEAD')).toBe(merged);
+    }
+    expect(select(merged).status).toBe(0);
+    expect(select(approved).status).toBe(0);
+    expect(git(repo, 'rev-parse', 'HEAD')).toBe(approved);
+  });
+
   it('skips a site-only merge, consumes only released fragments, preserves newer notes and retries the release', () => {
     const repo = mkdtempSync(join(tmpdir(), 'gitedit-root-'));
     dirs.push(repo);
