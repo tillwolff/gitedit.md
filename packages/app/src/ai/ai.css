@@ -73,6 +73,7 @@
   flex-grow: 1;
   min-height: 0;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   padding: 20px 16px;
 }
 .ge-chat__entries {
@@ -402,6 +403,7 @@
   z-index: var(--ge-z-popover);
   max-height: min(320px, 45vh);
   overflow-y: auto;
+  scrollbar-gutter: stable;
   padding: 4px;
   border: 1px solid var(--ge-border-strong);
   border-radius: var(--ge-radius-10);
@@ -489,6 +491,7 @@
   min-height: 74px;
   max-height: 33vh;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   box-sizing: border-box;
   resize: none;
   padding: 0;
@@ -623,6 +626,7 @@
   flex-grow: 1;
   min-height: 0;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   padding: 4px 8px;
 }
 .ge-chat__history-list ul {

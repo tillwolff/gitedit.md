@@ -15,6 +15,12 @@ body,
 #root {
   height: 100%;
 }
+/* The window itself never scrolls: every screen fills it and scrolls its own areas. Anything that pokes out of the
+   window (a stray absolutely positioned element) is clipped instead of adding a second, window-wide scrollbar. */
+html,
+body {
+  overflow: hidden;
+}
 body {
   font-size: 13px;
 }
@@ -239,6 +245,7 @@ a {
   flex-grow: 1;
   min-height: 0;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   padding: 4px 8px 12px;
 }
 .ge-tree__row {
@@ -629,6 +636,7 @@ input[type='checkbox'] {
   flex-grow: 1;
   min-width: 0;
   overflow-y: auto;
+  scrollbar-gutter: stable;
 }
 .ge-article {
   width: var(--ge-article-width);
@@ -790,6 +798,7 @@ input[type='checkbox'] {
 .ge-preview {
   padding: 28px;
   overflow-y: auto;
+  scrollbar-gutter: stable;
 }
 .ge-mermaid {
   position: relative;
@@ -810,6 +819,7 @@ input[type='checkbox'] {
 /* folder */
 .ge-folder {
   overflow-y: auto;
+  scrollbar-gutter: stable;
 }
 .ge-folder__article {
   width: 720px;
@@ -897,6 +907,7 @@ input[type='checkbox'] {
   flex-grow: 1;
   min-height: 0;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   padding: 0 8px;
 }
 .ge-change-group__head {
@@ -1010,6 +1021,7 @@ input[type='checkbox'] {
   flex-grow: 1;
   min-height: 0;
   overflow-y: auto;
+  scrollbar-gutter: stable;
 }
 .ge-rendered-diff {
   width: 720px;
@@ -1161,6 +1173,7 @@ input[type='checkbox'] {
   padding: 18px 12px;
   border-left: 1px solid var(--ge-border-subtle);
   overflow-y: auto;
+  scrollbar-gutter: stable;
 }
 .ge-history ol {
   margin: 0;
@@ -1357,6 +1370,7 @@ input[type='checkbox'] {
 .ge-qo-list {
   max-height: 420px;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   padding: 6px 8px 8px;
 }
 .ge-qo-option {
@@ -1417,6 +1431,7 @@ input[type='checkbox'] {
 .ge-branch-list {
   height: 500px;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   padding: 0 8px 8px;
   border-top: 1px solid var(--ge-border-hairline);
 }
@@ -1462,6 +1477,7 @@ input[type='checkbox'] {
   width: 260px;
   flex-shrink: 0;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   padding: 4px 8px 8px;
   border-right: 1px solid var(--ge-border-subtle);
   background: var(--ge-surface-panel);
@@ -1469,6 +1485,7 @@ input[type='checkbox'] {
 .ge-commit-picker__commits {
   flex-grow: 1;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   padding: 4px 8px 8px;
 }
 .ge-commit-option {

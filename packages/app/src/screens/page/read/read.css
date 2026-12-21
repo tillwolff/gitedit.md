@@ -88,6 +88,7 @@
   flex-direction: column;
   gap: 28px;
   overflow-y: auto;
+  scrollbar-gutter: stable;
 }
 @container ge-read (max-width: 960px) {
   .ge-read__aside {
@@ -390,6 +391,7 @@
   flex-grow: 1;
   min-width: 0;
   overflow-y: auto;
+  scrollbar-gutter: stable;
 }
 .ge-pageph__preview > .ge-markdown {
   width: 420px;

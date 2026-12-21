@@ -255,6 +255,7 @@
   margin: 4px 0 0;
   max-height: 120px;
   overflow: auto;
+  scrollbar-gutter: stable;
   padding: 6px 8px;
   border-radius: 6px;
   background: var(--ge-paper);

@@ -88,6 +88,7 @@
   flex-grow: 1;
   min-height: 0;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   padding-bottom: 20px;
 }
 .ge-history-panel__state {
@@ -211,6 +212,7 @@
   flex-grow: 1;
   min-height: 0;
   overflow-y: auto;
+  scrollbar-gutter: stable;
 }
 .ge-history-state__box {
   max-width: 460px;

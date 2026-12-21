@@ -3,11 +3,15 @@
   color-scheme: light dark;
   --desk: #f2f2f2;
   --edge: #e3e3e3;
+  --thumb: #bdbdbd;
+  --thumb-hover: #9a9a9a;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     --desk: #1c1c1c;
     --edge: #2e2e2e;
+    --thumb: #525252;
+    --thumb-hover: #6b6b6b;
   }
 }
 html,
@@ -20,6 +24,35 @@ body {
   position: absolute;
   inset: 0;
   overflow: auto;
+  scrollbar-gutter: stable;
+}
+
+/* The slim scrollbar of the app (packages/ui ui.css) without arrow buttons; this page has no app tokens. */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-button {
+  display: none;
+}
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 5px;
+  background: var(--thumb) padding-box;
+}
+::-webkit-scrollbar-thumb:hover,
+::-webkit-scrollbar-thumb:active {
+  background-color: var(--thumb-hover);
+}
+@supports not selector(::-webkit-scrollbar) {
+  .ge-office-root {
+    scrollbar-width: thin;
+    scrollbar-color: var(--thumb) transparent;
+  }
 }
 
 /* Word: docx-preview's wrapper and pages. */
