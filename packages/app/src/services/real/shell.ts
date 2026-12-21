@@ -18,6 +18,7 @@ import type {
 } from '../types';
 import { appAttributions } from '../attributions';
 import { normalizeAiSettings } from '../aiDefaults';
+import { clampContentWidth, customContentWidth } from '../contentWidth';
 import { DEFAULT_SETTINGS, SETTINGS_KEY, type RealContext } from './context';
 
 /** App info, Help / About (versions, the git in use, the Logos board attribution), the git program (Settings > Git). */
@@ -145,8 +146,17 @@ export function createSettingsService(ctx: RealContext, updates?: UpdateService)
   /** The stored settings in this version's shape, `null` when nothing is stored. */
   const readStored = async (): Promise<UserSettings | null> => {
     const saved = await ctx.appData.get<Partial<UserSettings>>(SETTINGS_KEY);
-    // Settings of versions with one AI provider become this version's first (D-42); the merge keeps them then.
-    return saved && typeof saved === 'object' ? mergeSettings(DEFAULT_SETTINGS, { ...saved, ai: normalizeAiSettings(saved.ai) }) : null;
+    // Settings of versions with one AI provider become this version's first (D-42); the merge keeps them then. The page
+    // width of versions with only Normal and Wide becomes its width in px, and a custom width stored before Custom was
+    // kept on its own is the one Custom goes back to (#180).
+    return saved && typeof saved === 'object'
+      ? mergeSettings(DEFAULT_SETTINGS, {
+          ...saved,
+          ai: normalizeAiSettings(saved.ai),
+          contentWidth: clampContentWidth(saved.contentWidth),
+          contentWidthCustom: customContentWidth(saved.contentWidthCustom ?? saved.contentWidth),
+        })
+      : null;
   };
   /** "Images from other websites" for main's network-level backstop (B7); it waits for this before any remote image. */
   const sendRemoteImageMode = (mode: UserSettings['remoteImages']) => {

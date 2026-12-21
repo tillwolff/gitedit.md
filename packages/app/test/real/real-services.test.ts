@@ -1084,6 +1084,18 @@ describe('shell services', () => {
     expect(h.host.calls).not.toContain('use-automatic-git');
   });
 
+  it('reads the page width of versions with only Normal and Wide as px and writes px from then on (#180)', async () => {
+    const appData = createMemoryAppData();
+    await appData.set('settings', { theme: 'dark', contentWidth: 'wide' });
+    const h = (current = await createHarness(FILES, { deps: { appData } }));
+    await eventually(() => expect(h.services.settings.value.get().theme).toBe('dark'));
+    expect(h.services.settings.value.get()).toMatchObject({ contentWidth: 880, contentWidthCustom: 880 });
+    await h.services.settings.update({ fontScale: 110 });
+    expect(await appData.get('settings')).toMatchObject({ contentWidth: 880, fontScale: 110 });
+    await h.services.settings.update({ contentWidth: 1040 });
+    expect(await appData.get('settings')).toMatchObject({ contentWidth: 1040 });
+  });
+
   it('git state comes from the host snapshot (real git services; full coverage in git-services.test.ts)', async () => {
     const { h } = await openRepo();
     const state = await eventually(() => {

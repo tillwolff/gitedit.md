@@ -4,6 +4,7 @@ import type { OutlineItem } from '@gitedit/render';
 import { useServices } from '../../../services/context';
 import type { AppServices, PageView } from '../../../services/types';
 import type { PageModeViewProps } from '../../../shell/pageModes';
+import { ContentWidthResizers } from '../ContentWidthResizers';
 import { OutlineAside, outlineItems } from '../read/OutlineAside';
 import type { SharedEditor } from './sharedEditor';
 import { usePageEditor } from './usePageEditor';
@@ -16,7 +17,7 @@ import './edit.css';
  * toolbar, the slash menu, code / Mermaid / math / raw-block node views, link picker and table toolbar) and the
  * "On this page" panel, which follows the editor's scroll and is fed by a live render of the edited text. The header,
  * Ctrl S (write now, D-36), the status bar and the notices (write failures, changes made outside GitEdit.md) belong to
- * the page screen.
+ * the page screen. Dragging the article's edges changes the page width (#180, `ContentWidthResizers`).
  */
 export function EditView(props: PageModeViewProps) {
   const slot = useRef<HTMLDivElement>(null);
@@ -27,10 +28,17 @@ export function EditView(props: PageModeViewProps) {
   const active = useActiveHeading(editor, shared, items);
   // The chat beside the page takes the outline's room (AiChat board).
   const chatOpen = useAiUiStore((st) => st.chatOpen);
+  // The editor's article once it is in the slot: the page width dividers follow its edges.
+  const [column, setColumn] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    setColumn(editor ? (slot.current?.querySelector<HTMLElement>('.ge-ed-article') ?? null) : null);
+  }, [editor]);
   return (
     <div className="ge-pageedit" data-testid="page-edit-view">
       <div className="ge-pageedit__main">
         <div ref={slot} className="ge-pageeditor__slot" />
+        {/* The article's `max-width: calc(100% - 112px)` is not zoomed: the text size only widens its width. */}
+        <ContentWidthResizers column={column} room={(parent, zoom) => (parent - 112) / zoom} />
       </div>
       {chatOpen ? null : (
         <OutlineAside

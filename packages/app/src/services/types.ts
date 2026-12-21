@@ -597,7 +597,17 @@ export interface UserSettings {
     /** Changes "Names": rows are labelled by page title or by file name (like the page tree's Aa / .md). */
     readonly changesLabels: TreeLabelMode;
   };
-  readonly contentWidth: 'normal' | 'wide';
+  /**
+   * Width of the text column in Read and Edit in CSS px at 100 % text size (#180), set by dragging the column's edges or
+   * by the presets in Settings > Appearance. Default: the design width (680, Main.md §2.4); see `clampContentWidth` in
+   * `services/contentWidth.ts`, which also reads the `'normal'` / `'wide'` of earlier versions.
+   */
+  readonly contentWidth: number;
+  /**
+   * The last Custom page width (neither Default nor Full width) in CSS px (#180): Settings > Appearance > Page width >
+   * Custom goes back to it. Default: 880 (the "Wide" of earlier versions); see `customContentWidth`.
+   */
+  readonly contentWidthCustom: number;
   /**
    * Width of the left panel (page tree, or the side panel of Changes/Compare/Merge) in CSS px, set by dragging its
    * divider. The design size (280, Main.md §2.1) is the minimum; see `clampTreeWidth` in `shell/Appearance.tsx`.
