@@ -978,6 +978,12 @@ export interface PageView {
   readonly oid: string;
   /** Set when the page cannot be edited (Edit segment disabled with this tooltip). */
   readonly readOnlyReason: string | null;
+  /**
+   * Set when the Markdown parser is not given the page (#186): it is longer, deeper nested or slower to read
+   * than its limits allow. The sentence says which; {@link rendered} is the text as it is written, and Edit shows the
+   * page in Source. Absent or `null`: the page is rendered.
+   */
+  readonly tooComplex?: string | null;
 }
 
 /**
@@ -1044,6 +1050,12 @@ export interface EditSessionState {
    * the edits are only in the editor until a write succeeds or the text is the file's again.
    */
   readonly error: { readonly code: ErrorCode; readonly message: string } | null;
+  /**
+   * The page's text is not given to the Markdown parser (#186: longer, deeper nested or slower to read than its
+   * limits allow; checked when the session opens and for every change taken from disk): the sentence says why. The
+   * editor shows it in Source only, never as the visual editor. Absent or `null`: it may be shown either way.
+   */
+  readonly tooComplex?: string | null;
   /**
    * The file moved while the page was open (a rename or move in the tree or by the AI, the Undo of one; D-36): this
    * session ended with the move, and the page follows the file to this path, where it opens it again. What is typed into
@@ -1153,6 +1165,12 @@ export interface PageEditSession {
    * disk since then is combined with it; where it changed the same words, the page asks again (`round` + 1).
    */
   resolveConflict(resolutions: Readonly<Record<string, Resolution | null>>): void;
+  /**
+   * Checks the current text against the Markdown parser's limits again (#186) and updates
+   * {@link EditSessionState.tooComplex}: after the page was changed in Source, the visual editor may show it again.
+   * Absent: the session's pages are never checked (the mock services).
+   */
+  checkMarkdown?(): Promise<void>;
   /**
    * Text the editor must apply without user input: changes made on disk (`external-reload`: not an undo step, except
    * the version the user chose after a conflict, {@link resolveConflict}), link rewrites by structural edits, restores,

@@ -2,7 +2,7 @@ packages:
   - apps/*
   - packages/*
 
-# Lifecycle scripts are blocked by default (IMPLEMENTATION 3.11 "Supply chain").
+# Lifecycle scripts are blocked by default.
 # Only these packages may run install scripts.
 allowBuilds:
   electron: true
@@ -24,7 +24,7 @@ supportedArchitectures:
 # One copy of React and ProseMirror/CodeMirror core in the whole graph.
 dedupePeerDependents: true
 
-# New package versions are installed only once they are a day old (IMPLEMENTATION 3.11 "Supply chain"). This is
+# New package versions are installed only once they are a day old. This is
 # pnpm 11's default; it is set here so the policy is visible and survives a change of default. Versions listed below
 # were let through deliberately.
 minimumReleaseAge: 1440

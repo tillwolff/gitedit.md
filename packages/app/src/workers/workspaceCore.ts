@@ -2,8 +2,8 @@ import { DisposableStore, GitEditError, isGitEditError, type Disposable, type Re
 import { createPingHandler, createRpc, createSwitchableRpc, fromMessagePort, type DomPortLike, type PingResult, type SwitchableRpc } from '@gitedit/rpc';
 import { DEFAULT_ENCODING, diffToEdit, encode, gitBlobOid, tryDecode, shortOid } from '@gitedit/text';
 import { diagramFormatOf, extractDiagramXml, normalizeDiagramSave, type DiagramFormat } from '@gitedit/drawio';
-import { buildSourceMap, parse as parseMarkdown, reparse, type HeadingRef, type ParsedDocument } from '@gitedit/markdown';
-import { createFullTextIndex, createQuickOpenIndex, type FullTextIndex, type QuickOpenIndex } from '@gitedit/search';
+import { markdownRefusalOf, type HeadingRef, type SourceMap } from '@gitedit/markdown';
+import { createFullTextIndex, createQuickOpenIndex, type FullTextDocument, type FullTextIndex, type QuickOpenIndex } from '@gitedit/search';
 import type { CommitInfo } from '@gitedit/git';
 import {
   REPO_CONFIG_PATH,
@@ -55,6 +55,7 @@ import {
   type SnapshotPage,
 } from './fullTextSnapshot';
 import { searchDocument } from './searchDocument';
+import { localPageParser, type PageParser } from './parseGuard';
 
 /**
  * The workspace worker: `@gitedit/workspace` over host ports, plus the quick-open and
@@ -78,6 +79,13 @@ export interface WorkspaceWorkerOptions {
   /** Watch pipeline options (tests). */
   readonly watch?: boolean | { readonly debounceMs?: number; readonly maxWaitMs?: number; readonly stormThreshold?: number };
   readonly onError?: (err: unknown) => void;
+  /**
+   * Parses whole pages for the indexes (links, headings, full text) and page edits (#186). The worker entries
+   * pass a parse worker of their own (`createPageParser` over `spawnParseWorker`), which is ended when one page takes
+   * the Markdown parser too long, so no page somebody pushed holds up the page tree, quick open or search. Default: in
+   * this thread, without a time limit (tests).
+   */
+  readonly pages?: PageParser;
 }
 
 interface Registered {
@@ -146,8 +154,6 @@ interface OpenWorkspace {
   indexRun: Promise<void> | null;
   /** `savePage` calls in flight: the indexer waits for them. */
   writing: number;
-  /** The last parse of each open page, so the indexer re-parses only the blocks around what a write changed. */
-  readonly parsedOpen: Map<RelPath, ParsedDocument>;
   indexing: boolean;
   closed: boolean;
 }
@@ -195,6 +201,7 @@ const fullTextProbe = () =>
 
 export function createWorkspaceWorkerApi(o: WorkspaceWorkerOptions): WorkspaceWorkerApi & { dispose(): void } {
   const onError = o.onError ?? ((err: unknown) => console.error('[gitedit] workspace worker', err));
+  const pages = o.pages ?? localPageParser();
   let host: AppHostClient | null = o.host ?? null;
   /** The host connection over every port `attachHost` hands in (a new port after the host process restarted). */
   let hostConn: SwitchableRpc<AppHostApi, AppHostEvents> | null = null;
@@ -226,7 +233,7 @@ export function createWorkspaceWorkerApi(o: WorkspaceWorkerOptions): WorkspaceWo
         if (isGitEditError(err, 'NOT_FOUND')) {
           w.links.remove(path);
           removeFullText(w, path);
-          w.parsedOpen.delete(path);
+          pages.forget(path);
           return;
         }
         throw err;
@@ -235,27 +242,34 @@ export function createWorkspaceWorkerApi(o: WorkspaceWorkerOptions): WorkspaceWo
       if (w.pendingIndex.has(path)) return;
     }
     if (t === undefined) return;
-    // An open page was parsed before: only the blocks around the change are parsed again (same result as a full parse).
-    const previous = w.parsedOpen.get(path);
-    const before = w.links.headings(path);
+    // In the parse worker (#186). An open page keeps its parse there: only the blocks around the change are
+    // parsed again (same result as a full parse).
+    const titleSource = w.ws.config.get().repo.pages.titleSource;
+    let r: Awaited<ReturnType<PageParser['index']>>;
     try {
-      const parsed = previous ? reparse(previous, diffToEdit(previous.text, t), t).doc : parseMarkdown(t);
-      if (w.openStates.has(path)) w.parsedOpen.set(path, parsed);
-      else w.parsedOpen.delete(path);
-      w.links.update(path, buildSourceMap(parsed));
-      updateQuickHeadings(w, path, before);
-      indexFullText(w, path, t, parsed, null);
-      // Readable now: the blob the parser threw on is no longer what is known of the page.
-      w.fullTextFailed.delete(path);
+      r = await pages.index({
+        text: t,
+        ...(w.openStates.has(path) ? { keep: path } : {}),
+        ...(searchable(w, path) ? { search: { path, titleSource } } : {}),
+      });
     } catch (err) {
-      // A text the Markdown parser cannot read: the page keeps nothing of its text before in the indexes,
-      // which would answer with links, headings and words it no longer has. The caller reports the error.
-      w.parsedOpen.delete(path);
-      w.links.update(path, buildSourceMap(parseMarkdown('')));
+      if (w.closed || markdownRefusalOf(err) === null) throw err;
+      // A text the Markdown parser cannot read within its limits: the page keeps nothing of its text before
+      // in the indexes, which would answer with links, headings and words it no longer has. The caller names it.
+      const before = w.links.headings(path);
+      w.links.update(path, EMPTY_SOURCE_MAP);
       updateQuickHeadings(w, path, before);
       removeFullText(w, path);
       throw err;
     }
+    // Closed, or written again while it was parsed: the newer text is indexed next.
+    if (w.closed || w.pendingIndex.has(path)) return;
+    const before = w.links.headings(path);
+    w.links.update(path, r.map);
+    updateQuickHeadings(w, path, before);
+    indexFullText(w, path, r.search, null);
+    // Readable now: the blob the parser threw on is no longer what is known of the page.
+    w.fullTextFailed.delete(path);
   };
 
   /** Indexes the pending pages one at a time, answering other calls in between. One run at a time. */
@@ -315,10 +329,10 @@ export function createWorkspaceWorkerApi(o: WorkspaceWorkerOptions): WorkspaceWo
     w.fullTextOids.delete(path);
     fullTextChanged(w);
   };
-  const indexFullText = (w: OpenWorkspace, path: RelPath, text: string, parsed: ParsedDocument, oid: string | null) => {
-    const c = w.ws.config.get();
-    if (!searchable(w, path)) return removeFullText(w, path);
-    w.fullText.upsert(searchDocument(path, text, { titleSource: c.repo.pages.titleSource, parsed }));
+  /** Puts a page's full-text document into the index (`null`: the page is not searchable). */
+  const indexFullText = (w: OpenWorkspace, path: RelPath, doc: FullTextDocument | null, oid: string | null) => {
+    if (!doc || !searchable(w, path)) return removeFullText(w, path);
+    w.fullText.upsert(doc);
     const before = w.fullTextOids.get(path);
     w.fullTextOids.set(path, oid);
     // Pages without an oid are read again on the next start anyway: typing does not rewrite the snapshot. A page that
@@ -455,32 +469,45 @@ export function createWorkspaceWorkerApi(o: WorkspaceWorkerOptions): WorkspaceWo
       );
       // A newer listing (or a rebuild) supersedes this pass.
       if (w.closed || w.listing !== listing || w.fullTextKey !== key) return void (w.fullTextRerun = !w.closed);
-      chunk.forEach((p, i) => {
+      const titleSource = w.ws.config.get().repo.pages.titleSource;
+      for (const [i, p] of chunk.entries()) {
         const b = bytes.get(p);
         const t = b ? tryDecode(b)?.text : undefined;
         const blobOid = blobOids[i] ?? null;
         if (t === undefined || blobOid === null) {
           w.fullTextFailed.delete(p);
-          return removeFullText(w, p);
+          removeFullText(w, p);
+          continue;
         }
         // A page without an oid in the listing (changed, not committed) is read on every pass: the bytes the parser
-        // threw on are not parsed again, and the index has nothing of them.
-        if (w.fullTextFailed.get(p) === blobOid) return removeFullText(w, p);
+        // refused are not parsed again, and the index has nothing of them.
+        if (w.fullTextFailed.get(p) === blobOid) {
+          removeFullText(w, p);
+          continue;
+        }
         // The listing's oid only when the bytes read are that blob: a page edited since the listing was taken keeps
         // none, so the snapshot never pairs newer text with an older oid.
         const oid = wanted.get(p) ?? null;
         try {
-          indexFullText(w, p, t, parseMarkdown(t, { rawSyntax: 'none' }), oid !== null && blobOid === oid ? oid : null);
+          // In the parse worker (#186): a page that takes the parser too long ends that worker, not this one.
+          const r = await pages.index({ text: t, search: { path: p, titleSource } });
+          if (w.closed || w.listing !== listing || w.fullTextKey !== key) return void (w.fullTextRerun = !w.closed);
+          // Written meanwhile: the indexer has the newer text.
+          if (w.pendingIndex.has(p)) continue;
+          indexFullText(w, p, r.search, oid !== null && blobOid === oid ? oid : null);
           w.fullTextFailed.delete(p);
         } catch (err) {
-          // One page the Markdown parser cannot read (it runs out of stack on thousands of nested quotes)
-          // ended the pass before: no page after it was indexed, in this pass and in every later one, and search
-          // did not find them. It is left out, with what the index had of it, and the pass goes on.
+          if (w.closed) return;
+          if (markdownRefusalOf(err) === null) throw err;
+          // One page the Markdown parser cannot read within its limits (it runs out of stack on thousands of nested
+          // quotes, or takes longer than its time limit) ended the pass before: no page after it was indexed,
+          // in this pass and in every later one, and search did not find them. It is left out, with what the
+          // index had of it, named, and not read again until its bytes change; the pass goes on.
           removeFullText(w, p);
           w.fullTextFailed.set(p, blobOid);
           onError(err);
         }
-      });
+      }
       // Let queries and other calls through between batches.
       await sleep(0);
     }
@@ -551,7 +578,7 @@ export function createWorkspaceWorkerApi(o: WorkspaceWorkerOptions): WorkspaceWo
             }
           if (isMarkdownPath(p)) {
             w.pendingIndex.delete(p);
-            w.parsedOpen.delete(p);
+            pages.forget(p);
             w.links.remove(p);
             removeFullText(w, p);
           }
@@ -730,6 +757,7 @@ export function createWorkspaceWorkerApi(o: WorkspaceWorkerOptions): WorkspaceWo
       const ws = await openWorkspace(ports, {
         overrides: opts.overrides,
         linkIndex: links,
+        pageReader: pages,
         createApplier: (deps) => (applier ??= createEditApplier(deps)),
         rootPathLength: opts.rootPathLength ?? info.rootPath.length,
         ...(o.watch !== undefined ? { watch: o.watch } : {}),
@@ -744,6 +772,7 @@ export function createWorkspaceWorkerApi(o: WorkspaceWorkerOptions): WorkspaceWo
         links,
         tree: () => ws.tree.get(),
         config: () => ws.config.get(),
+        pages,
       });
       const root = ws.config.get().space.root;
       const quick = createQuickOpenIndex({ root, maxRecent: RECENT_PAGES_LIMIT });
@@ -779,7 +808,6 @@ export function createWorkspaceWorkerApi(o: WorkspaceWorkerOptions): WorkspaceWo
         indexTimer: null,
         indexRun: null,
         writing: 0,
-        parsedOpen: new Map(),
         indexing: true,
         closed: false,
       };
@@ -959,8 +987,8 @@ export function createWorkspaceWorkerApi(o: WorkspaceWorkerOptions): WorkspaceWo
       if (!w || !e) return;
       e.tracking.dispose();
       w.openStates.delete(path);
-      // A pending last write still re-parses from it; the indexer drops it then.
-      if (!w.pendingIndex.has(path)) w.parsedOpen.delete(path);
+      // A pending last write still re-parses from it; the parse worker drops it at the next request without `keep`.
+      if (!w.pendingIndex.has(path)) pages.forget(path);
     },
 
     async draftReconcile(path, disk) {
@@ -1030,7 +1058,8 @@ export function createWorkspaceWorkerApi(o: WorkspaceWorkerOptions): WorkspaceWo
     async aiPageLinks(path, text) {
       const w = open();
       await flushIndex(w);
-      const map = buildSourceMap(parseMarkdown(text, { rawSyntax: 'none' }));
+      // In the parse worker (#186): a page past the parser's limits is refused (`PARSE_ERROR`), not read here.
+      const { map } = await pages.read(text, path);
       const lineStarts = [0];
       for (let i = text.indexOf('\n'); i >= 0; i = text.indexOf('\n', i + 1)) lineStarts.push(i + 1);
       const lineOf = (offset: number) => {
@@ -1246,3 +1275,6 @@ function settleDiagram(w: { readonly openStates: Map<RelPath, { state: OpenState
   if (s) s.state = { oid };
   return { oid, unchanged };
 }
+
+/** The source map of a page the parse worker refused: no links, definitions, headings or footnotes. */
+const EMPTY_SOURCE_MAP: SourceMap = { links: [], definitions: [], headings: [], footnotes: [] };

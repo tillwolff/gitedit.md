@@ -5,6 +5,7 @@ import type { LinkIndex } from './links';
 import type { PlannedAsset } from './assets';
 import type { TreeSnapshot } from './tree';
 import type { EditApplierDeps } from './workspace';
+import type { PageReader } from './pageReader';
 import { planEditImpl } from './edits/planners';
 import { invertEditImpl } from './edits/invert';
 import { createEditApplierImpl, type EditApplierOptions } from './edits/applier';
@@ -212,6 +213,8 @@ export interface PlannerContext {
   readonly now: Date;
   /** For templates: `{{author}}`. */
   readonly author: string | null;
+  /** Reads the pages a plan rewrites (default: `localPageReader()`; #186). */
+  readonly pages?: PageReader;
 }
 
 /**

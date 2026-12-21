@@ -98,7 +98,8 @@ import type {
   UserSettings,
 } from '../types';
 import type { AiEnvironment, McpRequest, McpResponse, McpWindowState } from './env';
-import { findSection, folderDetail, mentionsInText, pageSections, previewOf, rangeLabel, rankMentions, typedMentionPaths } from './mentions';
+import { findSection, folderDetail, mentionsInText, pageSections, previewOf, rangeLabel, rankMentions, typedMentionPaths, type PageSection } from './mentions';
+import { markdownRefusalOf } from '@gitedit/markdown';
 import { createToolHost, decodeText } from './toolHost';
 
 /**
@@ -204,6 +205,18 @@ export function createAiService(env: AiEnvironment): AiServiceHandle {
     return services;
   };
   const offs: (() => void)[] = [];
+  /**
+   * The sections of a page, or `null` when its Markdown is beyond the parser's limits (#186): the workspace
+   * worker reads the page's links in its parse worker first, which refuses such a page, so this thread never parses it.
+   */
+  const sectionsOf = async (path: RepoPath, text: string): Promise<PageSection[] | null> => {
+    try {
+      await env.files.pageLinks(path, text);
+    } catch (err) {
+      if (markdownRefusalOf(err)) return null;
+    }
+    return pageSections(text);
+  };
 
   // --- state --------------------------------------------------------------------------------------------------------
   const repoSettings = new ValueStore<AiRepoSettings | null>(null);
@@ -933,7 +946,7 @@ export function createAiService(env: AiEnvironment): AiServiceHandle {
       const text = await svc()
         .pages.markdown(r.page.path)
         .catch(() => null);
-      const all = text === null ? [] : pageSections(text);
+      const all = (text === null ? null : await sectionsOf(r.page.path, text)) ?? [];
       for (const s of all) {
         // Two headings with the same text are told apart by their line, and by the headings they are below, their own text
         // and which of them it is once the line changed (also for one that gets a twin before the message goes). Their
@@ -1041,7 +1054,12 @@ export function createAiService(env: AiEnvironment): AiServiceHandle {
       try {
         if (m.kind === 'section') {
           const page = await aiMarkdown(m.path);
-          const s = findSection(pageSections(page), { ...m, heading: m.heading ?? '' });
+          const sections = await sectionsOf(m.path, page);
+          if (!sections) {
+            note(`- ${m.token}: not sent. ${m.path} is too long or too complex to read as Markdown.`);
+            continue;
+          }
+          const s = findSection(sections, { ...m, heading: m.heading ?? '' });
           if (!s) {
             note(`- ${m.token}: the heading "${m.heading ?? ''}" is no longer in ${m.path}.`);
             continue;

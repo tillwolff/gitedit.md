@@ -542,6 +542,18 @@ export const DESIGNED_STATES: readonly {
     search: 'latency=0&repo=1&web=1&web-demo=1',
   },
   {
+    board: 'PageTooComplexRead',
+    title: 'Page · too complex for the Markdown parser, in Read (its text as written)',
+    location: { route: { screen: 'page', path: 'docs/runbooks/nested-quotes.md', mode: 'read' }, overlay: null },
+    search: 'latency=0&repo=1&too-complex=1',
+  },
+  {
+    board: 'PageTooComplexEdit',
+    title: 'Page · too complex for the Markdown parser, in Edit (its Markdown source only)',
+    location: { route: { screen: 'page', path: 'docs/runbooks/nested-quotes.md', mode: 'edit' }, overlay: null },
+    search: 'latency=0&repo=1&too-complex=1',
+  },
+  {
     board: 'WebEditorUpdate',
     title: 'Web · Reload to update',
     location: { route: { screen: 'page', path: D, mode: 'edit' }, overlay: null },

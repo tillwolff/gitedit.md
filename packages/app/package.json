@@ -11,7 +11,8 @@
     "./services/real": "./src/services/real/index.ts",
     "./styles.css": "./src/styles/app.css",
     "./workers/api": "./src/workers/api.ts",
-    "./workers/core": "./src/workers/core.ts"
+    "./workers/core": "./src/workers/core.ts",
+    "./workers/parse": "./src/workers/parseSpawn.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

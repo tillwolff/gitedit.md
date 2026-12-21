@@ -21,7 +21,7 @@ import type {
   StashEntry,
   TagInfo,
 } from '@gitedit/git';
-import { isMarkdownPath, nodeIdForPath, type TreeSnapshot } from '@gitedit/workspace';
+import { isMarkdownPath, nodeIdForPath, type PageReader, type TreeSnapshot } from '@gitedit/workspace';
 import type { AppHostApi } from '../../workers/host';
 import type { RealContext } from './context';
 
@@ -176,12 +176,12 @@ export function fileTitle(path: RelPath): string {
 
 /**
  * Title of a Markdown text that is not in the tree (deleted pages, other revisions): front matter title, H1, file name.
- * `@gitedit/markdown` (micromark, yaml) is loaded on first use: the main thread needs it only for these rare titles.
+ * Read by the services' parse guard (`ctx.pages`, #186): this runs on the main thread, and a page the parser
+ * would take long over, or that is beyond its limits, is named by its file name.
  */
-export async function markdownTitle(text: string, path: RelPath): Promise<string> {
+export async function markdownTitle(text: string, path: RelPath, pages: Pick<PageReader, 'read'>): Promise<string> {
   try {
-    const { extractTitle } = await import('@gitedit/markdown');
-    return extractTitle(text, basename(path)) || fileTitle(path);
+    return (await pages.read(text, path)).name || fileTitle(path);
   } catch {
     return fileTitle(path);
   }

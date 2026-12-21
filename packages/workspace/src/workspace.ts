@@ -7,6 +7,7 @@ import type { LinkIndex } from './links';
 import type { TreeNodeId, TreePatch, TreeSnapshot } from './tree';
 import type { DraftService } from './drafts';
 import type { EchoRegistry, OpenFileReaction, WorkspaceChange } from './watch';
+import type { PageReader } from './pageReader';
 import { openWorkspaceImpl } from './core/workspaceImpl';
 import { listDocsRootCandidatesImpl, previewDocsRootImpl } from './tree/docsRoot';
 
@@ -40,6 +41,8 @@ export interface OpenWorkspaceOptions {
   readonly createApplier?: (deps: EditApplierDeps) => EditApplier;
   /** Link index to use (default: `createLinkIndex()`, created lazily). */
   readonly linkIndex?: LinkIndex;
+  /** Reads whole pages for the link index and page edits (default: {@link localPageReader}, no time limit; #186). */
+  readonly pageReader?: PageReader;
   /** Start the watch pipeline (default `true`). */
   readonly watch?: boolean | { readonly debounceMs?: number; readonly maxWaitMs?: number; readonly stormThreshold?: number };
   /** Background failures after open (refreshes, cache writes). Default: `console.error`. */
@@ -56,6 +59,8 @@ export interface EditApplierDeps {
   readonly links: LinkIndex;
   tree(): TreeSnapshot;
   config(): ResolvedConfig;
+  /** Reads the pages an edit wrote for the link index (default: {@link localPageReader}; #186). */
+  readonly pages?: PageReader;
 }
 
 /** A page file read through the codec. */

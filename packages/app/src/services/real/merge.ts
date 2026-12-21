@@ -610,7 +610,7 @@ export function createMergeService(core: GitCore, kept: OverlapStashes): MergeSe
         const blob = await host()
           .gitReadBlob(id, fromSha, path)
           .catch(() => null);
-        return markdownTitle(blob ? (tryDecode(blob.bytes)?.text ?? '') : '', path);
+        return markdownTitle(blob ? (tryDecode(blob.bytes)?.text ?? '') : '', path, ctx.pages);
       };
       // Assets merge with the pages (also while the page tree hides them), so the preview names them too.
       const clean = await Promise.all(

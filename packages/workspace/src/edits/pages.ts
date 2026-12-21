@@ -213,8 +213,9 @@ export async function planRename(st: PlanState, req: Req<'rename'>): Promise<Wor
   let wantFile = req.renameFile === true || (req.newFileName !== undefined && req.newFileName.trim() !== '');
   let titleChange: { edits: TextEdit[]; hash: string; page: RelPath } | null = null;
   if (newTitle !== undefined && node.pagePath && newTitle !== node.title) {
-    const file = await st.requireText(node.pagePath);
-    const edits = titleEdits(file.text, newTitle, st.config.pages.titleSource);
+    const page = node.pagePath;
+    const file = await st.requireText(page);
+    const edits = await titleEdits(file.text, newTitle, st.config.pages.titleSource, async () => (await st.structure(page, file.text)).title);
     if (edits === null) wantFile = true;
     else titleChange = { edits, hash: file.hash, page: node.pagePath };
   }
@@ -370,8 +371,9 @@ export async function planDuplicate(st: PlanState, req: Req<'duplicate'>): Promi
   const name = await freeName(st, b, dir, `${baseStem}-copy`, markdownExt(src));
   const newPath = joinPath(dir, name);
   // Relative links are rebased when the copy lives in another folder (a folder page's copy sits next to its folder).
-  const links = linkEditsForFile(file.text, st.sourceMap(src, file.text), src, newPath, (p) => p, { actualPath: st.actualPath }).edits;
-  const title = titleEdits(file.text, `${node.title} (copy)`, st.config.pages.titleSource) ?? [];
+  const structure = await st.structure(src, file.text);
+  const links = linkEditsForFile(file.text, structure.map, src, newPath, (p) => p, { actualPath: st.actualPath }).edits;
+  const title = (await titleEdits(file.text, `${node.title} (copy)`, st.config.pages.titleSource, async () => structure.title)) ?? [];
   const merged = [...title];
   for (const e of links) if (!merged.some((x) => e.from < x.to && x.from < e.to)) merged.push(e);
   const text = applyEdits(file.text, normalizeEdits(merged));

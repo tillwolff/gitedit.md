@@ -408,7 +408,7 @@ export function createGitCore(ctx: RealContext, pages: PagesModule, pageService:
     for (const w of want) {
       let title = titleByOid.get(w.key);
       const bytes = title === undefined ? blobs.get(w.oid) : undefined;
-      if (bytes) title = await markdownTitle(tryDecode(bytes)?.text ?? '', w.path);
+      if (bytes) title = await markdownTitle(tryDecode(bytes)?.text ?? '', w.path, ctx.pages);
       if (title === undefined) continue;
       next.set(w.key, title);
       out.set(w.path, title);

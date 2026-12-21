@@ -19,6 +19,7 @@ paste) and FR-ASSET-11 (strategy migration).**
 | `src/watch.ts` | `WorkspaceChange`, `createEchoRegistry` (suppresses our own writes: a page write's entry lives while the write runs and 5 s after it, and an apply's or undo's entries until it ended (`hold`), however slow the disk), `createWatchPipeline`, `decideOpenFileReaction` (an open file `changed` on disk, with its blob OID, or `deleted`; the app takes the change, D-36; a file another program holds for a moment is not deleted) |
 | `src/drafts.ts` | `DraftService`, `DraftRecovery`, `createDraftService`: the drafts earlier versions kept (nothing writes drafts since D-36, and writing a page leaves them alone): 3-way `reconcile`, `discard`, `list` with each draft's base blob for the recovery review (D-28) |
 | `src/workspace.ts` | `Workspace` (the worker-side facade), `GitPort`, `WorkspacePorts`, `OpenedFile`, `SaveResult`, `FolderIndexData`, `QuickOpenItem`, `DocsRootCandidate`, `DocsRootPreview`, `openWorkspace`, `listDocsRootCandidates`, `previewDocsRoot` |
+| `src/pageReader.ts` | `PageReader` (a page's `PageStructure` for the indexes and page edits, refused past the parser's limits; #186), `localPageReader` |
 | `src/testing.ts` | `buildTreeSnapshotFromSpec` (tests and mocks) |
 | `src/tree/public.ts` | The helpers of the workspace core the package root re-exports beyond the files above: tree navigation, listing, loading, page metadata, folder index, config file I/O, user state, `merge3`, and the path helpers `isMarkdownPath`, `isAssetPath` and `isUnder` |
 
@@ -150,6 +151,12 @@ there is bounded:
   throws on (it runs out of stack on thousands of nested quotes) is in the index without links and headings,
   and the pages after it are indexed all the same: one such page ended the pass before, and the app's worker waited
   30 s for the pages the pass had not reached.
+- **Every reader of a whole page** (the link index, link rewrites and title changes of page edits, the links of a
+  written page) asks a `PageReader` (`src/pageReader.ts`, `OpenWorkspaceOptions.pageReader`) for its structure. The
+  app's reader parses in a worker that is ended when a page takes too long (#186); the default,
+  `localPageReader()`, parses in the calling thread within the length and nesting limits of `@gitedit/markdown`. A
+  refused page is indexed like a throwing one, and a page edit that would rewrite its links warns that they were not
+  checked or updated.
 
 ## Layering
 

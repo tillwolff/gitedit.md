@@ -25,6 +25,8 @@ goes through this package, so the editor, renderer, diff, link index and tree al
 | `src/frontmatter-edit.ts` | `parseFrontMatter` (key order, key/value/line ranges), `editFrontMatter` (byte-exact set/add/remove of one key) |
 | `src/yaml.ts` | the one reader for the YAML of a repository (front matter, YAML examples, `.gitedit/config.yml`): `readYamlValue` and `yamlDocumentValue` (a value or a problem, never thrown), `parseYamlDocument`, `parseYamlDocuments`, `checkYamlDocument`, `firstYamlError`, `pairWithKey`, `REPOSITORY_YAML`, `MAX_YAML_ALIASES`, `MAX_YAML_DEPTH`, `MAX_YAML_KEY_LEVELS`, `MAX_YAML_ERRORS`, `MAX_YAML_DIRECTIVES`, `MAX_YAML_DIRECTIVES_IN_FORCE`, `MAX_DUPLICATE_KEY_ERRORS` |
 | `src/incremental.ts` | `reparse` (block-window incremental parse, identical to `parse()`), `reparseWindow` (the window only, for md-bridge) |
+| `src/limits.ts` | what a page may be for the parser (#186), without the parser: `MAX_MARKDOWN_CHARS` (4 Mi characters), `MAX_MARKDOWN_DEPTH` (128 levels), `markdownTimeLimitMs` (2 s + 10 ms per KB), `MarkdownRefusal`, `markdownRefusalMessage`, `markdownSizeRefusal`, `markdownRefusalError` / `markdownRefusalOf` (`PARSE_ERROR` with the refusal in `details`) |
+| `src/withinLimits.ts` | `parseWithinLimits` (a page parsed, or reparsed from the previous one, or refused for its length, its nesting or a throw), `markdownDepth`, `PageStructure` / `pageStructure` (source map, first H1's range, the title as text) |
 | `src/regions.ts` | `reparseRegions` (one window per group of separate edits, the blocks between them reused; identical to `parse()`; the page diff of long pages) |
 | `src/positions.ts` | position shifting shared by `reparse` and `reparseRegions` |
 
@@ -67,7 +69,9 @@ every list item into the document's events (hence `^2.1.0`).
 `scanFrontMatter`, `readFrontMatter` and `extractTitle` read the start of every page of a repository (the page tree,
 quick open, the folder listings), and a page is text somebody else may have written. The first two points are about
 that start, the last two about every reader of a page (`parse()` as well). What the Markdown parser itself takes for
-a whole page of certain characters is not bounded here (`docs/security/web-review-brief.md` records what it costs).
+a whole page of certain characters is bounded by the app's parse worker (`docs/security/web-review-brief.md`):
+the time it may take is ended from outside, and `src/limits.ts` holds that limit and the length and nesting a page may
+have (`parseWithinLimits`).
 
 - **Lines.** The front matter scanner trims a value with a loop (`trimEndBlank` in `src/linescan.ts`), not with
   `/[ \t]+$/`: from every space of a run that does not reach the end of the value, that expression walked to the end
@@ -171,7 +175,8 @@ a whole page of certain characters is not bounded here (`docs/security/web-revie
   (`{{{{[!,!,…]: 1}: 1}: 1}: 1}`, 8 to 11 s), which the library prints once for every key it stands in; without a
   key it is `k: [:,:,:,…]` (4.5 s and 0.9 GB). The readers that are not asked for bound what they hand over: the
   page tree 8 KB of front matter, the config file a megabyte. `parse()` hands the reader a page's front matter
-  whole, like the rest of the page to the Markdown parser, whose cost for one page is not bounded here (above).
+  whole, like the rest of the page to the Markdown parser: what one page may cost a full parse is bounded by the
+  parse worker's time limit (`src/limits.ts`).
   Another package reads through `readYamlValue` or `yamlDocumentValue`, which return the value or a problem
   (message and place); `parseYamlValue`, which throws the library's errors, is for this package and not exported.
   Two things differ from the library. The place of a key written twice is the key itself; the library names the end

@@ -16,6 +16,7 @@ import {
 } from '@gitedit/ai';
 import { mxfileOf, type DiagramFormat } from '@gitedit/drawio';
 import { isMarkdownPath } from '@gitedit/workspace';
+import { markdownRefusalError, parseWithinLimits } from '@gitedit/markdown';
 import type { Problem } from '@gitedit/checks';
 import type { AccountProviderKind, KeyProviderKind, ProviderKind, TokenProviderKind } from '@gitedit/ai';
 import type {
@@ -392,6 +393,9 @@ export function createMockAiEnvironment(host: MockAiHost, options: MockAiOptions
     },
     files: {
       async pageLinks(path, text) {
+        // As the workspace worker's parse worker: a page beyond the parser's limits is refused (#186).
+        const read = parseWithinLimits(text);
+        if ('refusal' in read) throw markdownRefusalError(read.refusal, path);
         const files = new Set(host.files());
         const links: AiPageLink[] = [];
         text.split('\n').forEach((line, i) => {

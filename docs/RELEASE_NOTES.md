@@ -38,6 +38,12 @@ How to keep it (AGENTS.md "Release notes"):
 - In the web version in Firefox and Safari, a Word, Excel or PowerPoint file no longer stays loading for ever when the
   document viewer does not start again after the page layout changes: it says the viewer did not start.
 
+### Security
+
+- A page written to be hard to read, for example with hundreds of nested quotes, can no longer freeze GitEdit.md or
+  keep search and the page tree from loading. Such a page is shown as its plain text and opens in Source in Edit
+  mode, with a note that says why, and search leaves it out.
+
 ## 0.17.0 (2026-12-19)
 
 ### New

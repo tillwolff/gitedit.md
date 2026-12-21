@@ -9,7 +9,7 @@ import type { AiMention, AiMentionCandidate, RepoPath } from '../types';
  */
 
 /** A section of a page: its heading and the text up to the next heading of the same or a higher level. */
-interface PageSection {
+export interface PageSection {
   readonly heading: string;
   /** 1 to 6. */
   readonly level: number;

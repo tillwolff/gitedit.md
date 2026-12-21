@@ -1,6 +1,7 @@
 import type { AccountStatus, AppDataStore, Dialogs, OpenExternal, OsId, PlatformCapabilities, RelPath, ShellIntegration } from '@gitedit/platform';
 import type { Rpc } from '@gitedit/rpc';
 import type { ChecksWorkerApi, ChecksWorkerEvents, MarkdownWorkerApi, WorkspaceWorkerApi, WorkspaceWorkerEvents } from '../../workers/api';
+import type { PageParser } from '../../workers/parseGuard';
 import type { AppHostClient } from '../../workers/host';
 import type { ChecksFilePath } from '../checksFiles';
 import type {
@@ -60,6 +61,12 @@ export interface RealServicesDeps {
   };
   /** Resolves once the workers have their host ports (`attachHost`); calls wait for it. */
   readonly ready?: Promise<void>;
+  /**
+   * The main thread's parse guard (#186): `createPageParser` over `spawnParseWorker`
+   * (`@gitedit/app/workers/parse`), so a page that takes the Markdown parser too long is shown as its source instead
+   * of freezing the window or the markdown worker. Default: in this thread without a time limit (tests).
+   */
+  readonly pages?: PageParser;
   /** One window per repository, title, edited dot, theme source (desktop `MainApi`). */
   readonly window?: RealWindowApi;
   /** GitHub account in main / host (tokens never reach the renderer). Absent: sign-in is unavailable. */

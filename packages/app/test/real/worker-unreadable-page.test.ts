@@ -12,6 +12,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { RelPath } from '@gitedit/platform';
 import { DEFAULT_ENCODING } from '@gitedit/text';
+import { markdownRefusalOf } from '@gitedit/markdown';
 import type { WorkspaceWorkerEvents } from '../../src/workers/api';
 import { createWorkspaceWorkerApi } from '../../src/workers/workspaceCore';
 import { createMemoryHost, eventually, REPO_ID, ROOT } from './harness';
@@ -29,6 +30,14 @@ vi.mock('@gitedit/markdown', async (importOriginal) => {
         throw new RangeError('Maximum call stack size exceeded');
       }
       return m.parse(text, o);
+    },
+    // The indexes parse through the parse guard's core (#186), which turns the exception into a refusal.
+    parseWithinLimits: (...args: Parameters<typeof m.parseWithinLimits>) => {
+      if (args[0].includes('Unreadablemarker')) {
+        counts.unreadable++;
+        return { refusal: { kind: 'error', message: 'Maximum call stack size exceeded' } } as const;
+      }
+      return m.parseWithinLimits(...args);
     },
   };
 });
@@ -104,7 +113,7 @@ describe('a page the Markdown parser throws on', () => {
     expect((await api.resolveLink(LAST, 'c-after.md#the-part')).kind).not.toBe('broken');
     // What the parser threw is reported, once by each index.
     expect(errors.length).toBeGreaterThan(0);
-    expect(errors.every((e) => e instanceof RangeError)).toBe(true);
+    expect(errors.every((e) => markdownRefusalOf(e)?.kind === 'error')).toBe(true);
     expect(errors.length).toBeLessThanOrEqual(3);
   }, 20_000);
 

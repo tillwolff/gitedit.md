@@ -1,11 +1,12 @@
 import { GitEditError, basename, extname, validateFileName, type RelPath } from '@gitedit/platform';
-import { buildSourceMap, parse, type SourceMap } from '@gitedit/markdown';
+import { markdownRefusalOf, type PageStructure, type SourceMap } from '@gitedit/markdown';
 import { normalizeEdits, type FileEncoding, type TextEdit } from '@gitedit/text';
 import type { EditCause, EditRequest, EditWarning, FileOp, Hash, PlannedFileChange, PlannerContext, WorkspaceEdit } from '../edits';
 import type { TreeNode, TreeSnapshot } from '../tree';
 import { isMarkdownFile, isUnder, pageStem } from '../core/paths';
 import { isWritableLinkIndex } from '../links';
 import { linkEditsForFile, mapPrefix } from '../links/rewrite';
+import { localPageReader } from '../pageReader';
 
 /**
  * Shared planner machinery: cached reads, tree lookups, the op builder and the
@@ -31,10 +32,13 @@ interface PlannedMove {
 export const joinPath = (...parts: string[]): RelPath => parts.filter((p) => p !== '').join('/');
 
 /** Caches reads and tree lookups for one planning run. */
+/** The reader of a planner context without one (tests, tools). */
+const defaultReader = localPageReader();
+
 export class PlanState {
   readonly tree: TreeSnapshot;
   readonly #texts = new Map<RelPath, Promise<TextFile | null>>();
-  readonly #maps = new Map<RelPath, SourceMap>();
+  readonly #maps = new Map<RelPath, Promise<PageStructure>>();
   #byPath: Map<RelPath, TreeNode> | null = null;
   #byPage: Map<RelPath, TreeNode> | null = null;
   #lower: Map<string, RelPath> | null = null;
@@ -63,9 +67,16 @@ export class PlanState {
     return t;
   }
 
-  sourceMap(path: RelPath, text: string): SourceMap {
+  /**
+   * The source map and title heading of a page (read once per plan). Rejects `PARSE_ERROR` for a page the Markdown
+   * parser cannot read within its limits (#186): the reader runs it where it cannot hold up the workspace.
+   */
+  structure(path: RelPath, text: string): Promise<PageStructure> {
     let m = this.#maps.get(path);
-    if (!m) this.#maps.set(path, (m = buildSourceMap(parse(text, { rawSyntax: 'none' }))));
+    if (!m) {
+      m = (this.ctx.pages ?? defaultReader).read(text, path);
+      this.#maps.set(path, m);
+    }
     return m;
   }
 
@@ -384,6 +395,8 @@ export async function addLinkRewrites(st: PlanState, b: EditBuilder, o: { skip?:
   const scanned = new Set<RelPath>();
   // Pages that are not UTF-8 text: their links can be neither checked nor rewritten, which the preview must say.
   const unreadable = new Set<RelPath>();
+  // Pages the Markdown parser cannot read within its limits (#186): their links stay as they are.
+  const unparsed = new Set<RelPath>();
   for (const m of top) {
     if (m.folder) for (const p of st.pagesUnder(m.from)) candidates.add(p);
     else if (isMarkdownFile(m.from)) candidates.add(m.from);
@@ -424,7 +437,15 @@ export async function addLinkRewrites(st: PlanState, b: EditBuilder, o: { skip?:
       continue;
     }
     const newFrom = b.map(from);
-    const map = st.sourceMap(from, file.text);
+    let map: SourceMap;
+    try {
+      ({ map } = await st.structure(from, file.text));
+    } catch (err) {
+      // A page the parser cannot read within its limits keeps its links as they are, and the plan says so.
+      if (markdownRefusalOf(err) === null) throw err;
+      unparsed.add(from);
+      continue;
+    }
     const { edits, count } = linkEditsForFile(file.text, map, from, newFrom, b.linkMap, { actualPath: st.actualPath });
     if (count > 0) b.edit(newFrom, file.hash, edits, { links: count, origin: from });
     if (count > 0 && scanned.has(from)) {
@@ -443,6 +464,17 @@ export async function addLinkRewrites(st: PlanState, b: EditBuilder, o: { skip?:
         list.length === 1
           ? `"${basename(list[0]!)}" is not UTF-8 text; its links were not checked or updated.`
           : `${list.length} pages are not UTF-8 text; their links were not checked or updated.`,
+      paths: list,
+    });
+  }
+  if (unparsed.size) {
+    const list = [...unparsed].sort();
+    b.warn({
+      code: 'unreadable-pages',
+      message:
+        list.length === 1
+          ? `"${basename(list[0]!)}" is too long or too complex to read as Markdown; its links were not checked or updated.`
+          : `${list.length} pages are too long or too complex to read as Markdown; their links were not checked or updated.`,
       paths: list,
     });
   }

@@ -532,6 +532,9 @@ export function createToolHost(deps: ToolHostDeps): AiToolHost {
     async pageInfo(path) {
       if (!isPage(path)) throw new GitEditError('INVALID_ARGUMENT', `${path} is not a page.`);
       const text = await currentText(path);
+      // First: the workspace worker reads the page's links in its parse worker, which refuses a page the Markdown parser
+      // cannot read within its limits (#186) before this thread parses it for its headings.
+      const links = await env.files.pageLinks(path, text);
       const headings: PageInfo['headings'][number][] = [];
       const slugger = createSlugger();
       const visit = (node: { type: string; depth?: number; position?: { start: { line: number } }; children?: unknown[] }) => {
@@ -543,7 +546,6 @@ export function createToolHost(deps: ToolHostDeps): AiToolHost {
         for (const c of (node.children ?? []) as (typeof node)[]) visit(c);
       };
       visit(parseTree(text, true) as unknown as Parameters<typeof visit>[0]);
-      const links = await env.files.pageLinks(path, text);
       return { title: titleOf(path), headings, links: links.links, backlinks: links.backlinks };
     },
 
