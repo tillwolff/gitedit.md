@@ -1,5 +1,6 @@
 import { GitEditError, basename, dirname, extname, toRelPath, WINDOWS_DEVICE_NAME, type RelPath } from '@gitedit/platform';
 import { slugify } from '@gitedit/markdown';
+import { trimTrailing } from '@gitedit/text';
 
 /**
  * Asset path templates: `{docsRoot}`, `{pageDir}`, `{pageName}`, `{pagePath}`, `{name}`,
@@ -68,14 +69,9 @@ export function safeFileStem(name: string): string {
   let s = name.normalize('NFC').replace(/[<>:"/\\|?*]/g, '-');
   let out = '';
   for (const ch of s) out += ch.charCodeAt(0) < 0x20 ? '-' : ch;
-  s = out.replace(/[. ]+$/, '').trim();
+  s = trimTrailing(out, '. ').trim();
   const cps = Array.from(s);
-  if (cps.length > MAX_GENERATED_STEM)
-    s = cps
-      .slice(0, MAX_GENERATED_STEM)
-      .join('')
-      .replace(/[. ]+$/, '')
-      .trim();
+  if (cps.length > MAX_GENERATED_STEM) s = trimTrailing(cps.slice(0, MAX_GENERATED_STEM).join(''), '. ').trim();
   if (s === '') return 'file';
   return WINDOWS_DEVICE_NAME.test(s) ? `${s}-file` : s;
 }

@@ -1,7 +1,7 @@
 import type { Node as PMNode, Schema } from 'prosemirror-model';
 import type { Nodes } from 'mdast';
 import { locateFrontMatter } from '@gitedit/markdown';
-import { applyEdits, normalizeEdits, type TextEdit } from '@gitedit/text';
+import { applyEdits, normalizeEdits, trimTrailing, type TextEdit } from '@gitedit/text';
 import type { BlockId, PrintStrategy, PrintedBlock, RepoStyle } from '../types';
 import { PARTIAL_CONTAINERS, familyOf, forcedBlankLine, listMarkerMoved, listWithOtherMarker, noteForcedBlankLine, printBlock } from './block-print';
 import { collectDefs, definitionsSuffix } from './defs';
@@ -730,7 +730,7 @@ function syntheticGap(aText: string): Piece {
 function tailPiece(text: string, tailFrom: number, old: Record | undefined, last: Piece | null): Piece {
   const tail: Piece = { kind: 'orig', from: tailFrom, to: text.length };
   if (!old || !last || !/^[ \t\n]*$/.test(text.slice(tailFrom))) return tail;
-  const breaks = (t: string): number => t.length - t.replace(/\n+$/, '').length;
+  const breaks = (t: string): number => t.length - trimTrailing(t, '\n').length;
   const had = breaks(text.slice(old.range.from, old.range.to));
   const has = breaks(last.kind === 'orig' ? text.slice(last.from, last.to) : last.text);
   if (has < had) return { kind: 'text', text: '\n'.repeat(had - has) + text.slice(tailFrom) };

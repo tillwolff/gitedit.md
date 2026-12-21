@@ -1,4 +1,5 @@
 import { ValueStore, type AppDataStore, type Observable, type RepoId } from '@gitedit/platform';
+import { trimTrailingSeparators } from '@gitedit/text';
 import type { TreeLabelMode, UserRepoOverrides } from '../config';
 import { docsRootLabel, normalizeRoot } from '../config/roots';
 import type { TreeNodeId, TreeSnapshot } from '../tree';
@@ -295,6 +296,6 @@ export function repositoryDisplayName(originUrl: string | null | undefined, absP
     const parts = m?.[1]?.split('/').filter(Boolean) ?? [];
     if (parts.length >= 2) return `${parts[parts.length - 2]}/${parts[parts.length - 1]}`;
   }
-  const segs = absPath.replace(/[\\/]+$/, '').split(/[\\/]/);
+  const segs = trimTrailingSeparators(absPath).split(/[\\/]/);
   return segs[segs.length - 1] || absPath;
 }

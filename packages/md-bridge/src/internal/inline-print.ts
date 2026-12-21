@@ -1,6 +1,17 @@
 import type { Mark, Node as PMNode } from 'prosemirror-model';
 import { EMAIL_AUTOLINK, URI_AUTOLINK } from '@gitedit/markdown';
-import { backtickMath, codeSpan, escapeBracketText, escapeInline, formatDestination, formatTitle, hasSpecial, inlineMath, rawInline } from './escape';
+import {
+  backtickMath,
+  codeSpan,
+  escapeBracketText,
+  escapeInline,
+  escapeTablePipes,
+  formatDestination,
+  formatTitle,
+  hasSpecial,
+  inlineMath,
+  rawInline,
+} from './escape';
 import { inlineAtomKey } from './keys';
 import type { Atom, Frame, TextSrc } from './model';
 import { diffKeys } from './myers';
@@ -875,7 +886,7 @@ function newLinkClose(mark: Mark, table: boolean): string {
   const href = String(mark.attrs['href'] ?? '');
   const title = mark.attrs['title'] as string | null;
   const close = '](' + formatDestination(href) + (title ? ' ' + formatTitle(title) : '') + ')';
-  return table ? close.replace(/\|/g, '\\|') : close;
+  return table ? escapeTablePipes(close) : close;
 }
 
 /** Markdown for an inserted inline node. */

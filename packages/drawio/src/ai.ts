@@ -179,16 +179,30 @@ export function modelCells(modelXml: string): { readonly id: string; readonly la
   }));
 }
 
+const LABEL_ENTITIES: Readonly<Record<string, string>> = { '&nbsp;': ' ', '&amp;': '&', '&lt;': '<', '&gt;': '>' };
+
+/**
+ * The text of an HTML label: line breaks become spaces, tags go, then the entities draw.io writes are decoded in one
+ * pass (so `&amp;lt;` stays the text `&lt;`), and whitespace collapses.
+ */
 function stripHtml(s: string): string {
-  return s
-    .replace(/<br\s*\/?>/gi, ' ')
-    .replace(/<[^>]*>/g, '')
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
+  return withoutTags(s.replace(/<br\s*\/?>/gi, ' '))
+    .replace(/&(?:nbsp|amp|lt|gt);/g, (entity) => LABEL_ENTITIES[entity] ?? entity)
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+/** `s` without its tags: each `<` up to the next `>`. A `<` with no `>` after it stays, with the rest of `s`. */
+function withoutTags(s: string): string {
+  let out = '';
+  let at = 0;
+  for (let open = s.indexOf('<'); open >= 0; open = s.indexOf('<', at)) {
+    const close = s.indexOf('>', open + 1);
+    if (close < 0) break;
+    out += s.slice(at, open);
+    at = close + 1;
+  }
+  return out + s.slice(at);
 }
 
 export interface CellOperation {

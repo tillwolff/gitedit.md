@@ -31,13 +31,16 @@ export function parseGitHubRemote(url: string, hosts: readonly string[] = ['gith
     }
   }
   if (!hosts.includes(host.toLowerCase())) return null;
-  const parts = path
-    .replace(/^\/+/, '')
-    .replace(/\.git$/, '')
-    .replace(/\/+$/, '')
-    .split('/');
+  const parts = trimTrailingSlashes(path.replace(/^\/+/, '').replace(/\.git$/, '')).split('/');
   if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
   return { provider: 'github', host: host.toLowerCase(), owner: parts[0], name: parts[1] };
+}
+
+/** `s` without trailing `/`; a scan instead of `/\/+$/`, which rescans every run of `/` (#196, CodeQL js/polynomial-redos). */
+function trimTrailingSlashes(s: string): string {
+  let end = s.length;
+  while (end > 0 && s[end - 1] === '/') end--;
+  return s.slice(0, end);
 }
 
 /** `https://github.com/acme/platform/compare/main...docs/deploy-guide?expand=1` ("Open pull request"). */

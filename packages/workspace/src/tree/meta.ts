@@ -849,6 +849,31 @@ const ENTITIES: Readonly<Record<string, string>> = {
   ccedil: 'ç',
 };
 
+/**
+ * `s` without its HTML tags: what `s.replace(/<\/?[A-Za-z][^>]*>/g, '')` gave, in one pass from the left. A title is
+ * plain text that the app shows as text, so this takes the tags out of what a reader sees and does not make HTML
+ * safe: the entities decoded after it turn `&lt;b&gt;` into `<b>`, as the page reads. A loop and not that `replace`,
+ * which CodeQL takes for an HTML sanitizer that `<scr<script>ipt>` gets past (js/incomplete-multi-character-sanitization).
+ */
+export function stripHtmlTags(s: string): string {
+  let out = '';
+  let from = 0;
+  for (let i = s.indexOf('<'); i >= 0;) {
+    const name = s[i + 1] === '/' ? i + 2 : i + 1;
+    if (!/[A-Za-z]/.test(s[name] ?? '')) {
+      i = s.indexOf('<', i + 1);
+      continue;
+    }
+    const close = s.indexOf('>', name + 1);
+    // No `>` after this one: no tag after it either.
+    if (close < 0) break;
+    out += s.slice(from, i);
+    from = close + 1;
+    i = s.indexOf('<', from);
+  }
+  return from === 0 ? s : out + s.slice(from);
+}
+
 function stripInlineLocal(src: string): string {
   // Backslash escapes are protected first, so `\*` never becomes emphasis.
   let s = src.replace(/\\([!-/:-@[-`{-~])/g, (_, c: string) => `${c.charCodeAt(0)}`);
@@ -858,7 +883,7 @@ function stripInlineLocal(src: string): string {
   s = s.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1');
   s = s.replace(/\[([^\]]*)\]\[[^\]]*\]/g, '$1');
   s = s.replace(/<((?:https?|mailto):[^>\s]+)>/g, '$1');
-  s = s.replace(/<\/?[A-Za-z][^>]*>/g, '');
+  s = stripHtmlTags(s);
   s = s.replace(/(\*\*|__)(?=\S)(.+?)(?<=\S)\1/g, '$2');
   s = s.replace(/(~~)(?=\S)(.+?)(?<=\S)\1/g, '$2');
   s = s.replace(/(^|[^\w*])\*(?=\S)(.+?)(?<=\S)\*(?!\w)/g, '$1$2');

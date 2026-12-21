@@ -77,19 +77,55 @@ export function runsForSide<T extends { op: '' | 'add' | 'del' }>(runs: readonly
 /**
  * Parses git word-diff markup used by the design fixtures: `[-deleted-]` and `{+inserted+}`.
  * `parseWordDiff('the [-queue-]{+event bus+}.')` → runs `the ` / del `queue` / add `event bus` / `.`.
+ *
+ * Same runs as matching `/\[-(.*?)-\]|\{\+(.*?)\+\}/g` (a run never spans a line break), as a linear scan: the regex
+ * rescans to the end of the line from every unclosed `[-` / `{+` (#196, CodeQL js/polynomial-redos).
  */
 export function parseWordDiff(markup: string): { op: '' | 'add' | 'del'; text: string }[] {
   const out: { op: '' | 'add' | 'del'; text: string }[] = [];
-  const re = /\[-(.*?)-\]|\{\+(.*?)\+\}/g;
+  const openDel = forwardSearch(markup, '[-');
+  const openAdd = forwardSearch(markup, '{+');
+  const closeDel = forwardSearch(markup, '-]');
+  const closeAdd = forwardSearch(markup, '+}');
+  const lineBreak = forwardSearch(markup, null);
   let last = 0;
-  for (let m = re.exec(markup); m; m = re.exec(markup)) {
-    if (m.index > last) out.push({ op: '', text: markup.slice(last, m.index) });
-    if (m[1] !== undefined) out.push({ op: 'del', text: m[1] });
-    else out.push({ op: 'add', text: m[2] ?? '' });
-    last = m.index + m[0].length;
+  let pos = 0;
+  for (;;) {
+    const d = openDel(pos);
+    const a = openAdd(pos);
+    if (d === -1 && a === -1) break;
+    const del = a === -1 || (d !== -1 && d < a);
+    const start = del ? d : a;
+    const close = (del ? closeDel : closeAdd)(start + 2);
+    const br = lineBreak(start + 2);
+    if (close === -1 || (br !== -1 && br < close)) {
+      pos = start + 1;
+      continue;
+    }
+    if (start > last) out.push({ op: '', text: markup.slice(last, start) });
+    out.push({ op: del ? 'del' : 'add', text: markup.slice(start + 2, close) });
+    last = pos = close + 2;
   }
   if (last < markup.length) out.push({ op: '', text: markup.slice(last) });
   return out;
+}
+
+/**
+ * First index `>= from` of `needle` in `text` (`null` = a line break, as excluded by regex `.`), or -1. Calls must pass
+ * non-decreasing `from`; the last hit is reused while still ahead, so a whole scan stays linear.
+ */
+function forwardSearch(text: string, needle: string | null): (from: number) => number {
+  let hit = -2;
+  return (from) => {
+    if (hit === -1 || hit >= from) return hit;
+    if (needle !== null) return (hit = text.indexOf(needle, from));
+    hit = -1;
+    for (let i = from; i < text.length; i++) {
+      const c = text[i];
+      if (c === '\n' || c === '\r' || c === '\u2028' || c === '\u2029') return (hit = i);
+    }
+    return hit;
+  };
 }
 
 export interface RenderedViewOptions {

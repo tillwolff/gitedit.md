@@ -20,6 +20,7 @@ export * from './emoji';
 export * from './sourcemap';
 export * from './rawsyntax';
 export { locateFrontMatter } from './fence';
+export { closesFence } from './linescan';
 export * from './frontmatter';
 export * from './frontmatter-edit';
 export {

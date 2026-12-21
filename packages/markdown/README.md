@@ -76,10 +76,11 @@ have (`parseWithinLimits`).
 - **Lines.** The front matter scanner trims a value with a loop (`trimEndBlank` in `src/linescan.ts`), not with
   `/[ \t]+$/`: from every space of a run that does not reach the end of the value, that expression walked to the end
   of the run, so one value of 64,000 spaces between two letters took 0.8 to 3.4 s, plain, quoted or in `[ ]`. The
-  title scanner tests the end of a code fence with a loop as well (`closesFence`) instead of building an expression
-  with the fence's length for every line inside it. The expressions left in `src/frontmatter.ts` and `src/fence.ts`
-  start with `^` or have a fixed length, and none has two neighbouring repeats over the same characters
-  (`test/linescan.test.ts` holds the loops against the old expressions, `test/frontmatter-time.test.ts` the times).
+  title scanner tests the end of a code fence with a loop as well (`closesFence`, also exported for
+  `@gitedit/md-bridge`'s projection of a code block) instead of building an expression with the fence's length for
+  every line inside it. The expressions left in `src/frontmatter.ts` and `src/fence.ts` start with `^` or have a fixed
+  length, and none has two neighbouring repeats over the same characters (`test/linescan.test.ts` holds the loops
+  against the old expressions, `test/frontmatter-time.test.ts` the times).
 - **YAML.** Front matter that is more than flat `key: value` lines goes to the `yaml` library, and so does every
   front matter in `parse()` and `parseFrontMatter`. The library's check for a key written twice (`uniqueKeys`) holds
   every key against all keys before it: 30,000 keys took 7 s, in each reader. `src/yaml.ts` reads with that check off

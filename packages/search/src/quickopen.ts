@@ -747,8 +747,14 @@ function fold(s: string): string {
   return (/[\u0080-￿]/.test(s) ? s.normalize('NFKD').replace(/[̀-ͯ]/g, '') : s).toLowerCase();
 }
 
+/** Backslashes as `/`, leading and trailing `/` removed; a scan instead of `/\/+$/`, which rescans every run of `/` (#196). */
 function trimSlashes(p: string): string {
-  return p.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+  const s = p.replace(/\\/g, '/');
+  let start = 0;
+  let end = s.length;
+  while (start < end && s[start] === '/') start++;
+  while (end > start && s[end - 1] === '/') end--;
+  return s.slice(start, end);
 }
 
 function clampLimit(v: number | undefined, fallback: number): number {

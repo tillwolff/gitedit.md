@@ -1,4 +1,5 @@
 import type { RelPath } from '@gitedit/platform';
+import { trimTrailing } from '@gitedit/text';
 import type { TreeNode, TreeNodeId, TreeSnapshot } from '../tree';
 import { isMarkdownFile, pageStem } from '../core/paths';
 
@@ -8,7 +9,7 @@ import { isMarkdownFile, pageStem } from '../core/paths';
 
 /** Id of the folder node for a folder path (`docs/guides` → `docs/guides/`, the docs root → `/`). */
 export function nodeIdForFolder(tree: TreeSnapshot, folder: RelPath): TreeNodeId | null {
-  const f = folder.replace(/\/+$/, '');
+  const f = trimTrailing(folder, '/');
   if (f === tree.docsRoot) return tree.rootId;
   const id = `${f}/`;
   return tree.nodes.has(id) ? id : null;

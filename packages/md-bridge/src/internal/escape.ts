@@ -98,9 +98,21 @@ export function escapeInline(text: string, ctx: EscapeCtx): string {
   return out;
 }
 
+/**
+ * Markdown that goes into a table cell, with every `|` written `\|` so that it does not end the cell. Only the pipe
+ * (not a backslash escape of the text): the bytes are already Markdown for their place (escaped text, a code span's
+ * content, a destination and a title that escaped their own backslashes), and the table gives every backslash that
+ * is not before a `|` to the cell's content as written. Doubling backslashes here would change what the cell says:
+ * an escaped `\*` would become `\\*` (a backslash, then emphasis) and `` `C:\dir` `` would show two backslashes
+ * (FR-EDIT-06).
+ */
+export function escapeTablePipes(markdown: string): string {
+  return markdown.split('|').join('\\|');
+}
+
 /** Minimal transformations that are needed even in "raw splice" mode. */
 export function rawInline(text: string, table: boolean): string {
-  return table ? text.replace(/\|/g, '\\|') : text;
+  return table ? escapeTablePipes(text) : text;
 }
 
 /** `true` when `text` contains characters that may have Markdown meaning. */
@@ -152,7 +164,7 @@ export function codeSpan(content: string, table: boolean): string {
   let longest = 0;
   for (const m of content.matchAll(/`+/g)) longest = Math.max(longest, m[0].length);
   const fence = '`'.repeat(longest + 1);
-  const body = table ? content.replace(/\|/g, '\\|') : content;
+  const body = table ? escapeTablePipes(content) : content;
   const pad = /^[ `]|[ `]$/.test(content) && /[^ ]/.test(content) ? ' ' : '';
   return fence + pad + body + pad + fence;
 }

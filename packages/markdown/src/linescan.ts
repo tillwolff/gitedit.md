@@ -3,8 +3,9 @@
  * walks from every position inside a run of blanks to its end and fails there). The front matter scanner and the
  * title scanner read the start of every page of a repository, which is text somebody else may have written.
  *
- * Internal to this package (not exported from its index); each function gives what its expression gave for every
- * input, which `test/linescan.test.ts` holds against the expressions themselves.
+ * Each function gives what its expression gave for every input, which `test/linescan.test.ts` holds against the
+ * expressions themselves. `closesFence` is exported from the index for the editor's projection (`@gitedit/md-bridge`),
+ * which tests the closing fence of a code block the same way; `trimEndBlank` stays internal.
  */
 
 const SPACE = 0x20;

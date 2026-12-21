@@ -178,7 +178,7 @@ describe('rewriting (destination-only splices, FR-LINK-02)', () => {
     const piece = fc.oneof(
       segment.map((d) => `[t](${d})`),
       segment.map((d) => `![i](${d} "title")`),
-      segment.map((d) => `<img src="${d.replace(/[<>]/g, '')}">`),
+      segment.map((d) => `<img src="${d.replace(/[<>"&]/g, '')}">`),
       fc.constantFrom('text ', '`[code](setup.md)` ', '\n\n', '* item\n', '> quote [q](setup.md)\n', '\n```\n[f](setup.md)\n```\n'),
     );
     fc.assert(

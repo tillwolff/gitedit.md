@@ -14,7 +14,7 @@ import type {
   Table,
   TableRow,
 } from 'mdast';
-import type { Range, RawRange } from '@gitedit/markdown';
+import { closesFence, type Range, type RawRange } from '@gitedit/markdown';
 import type { BlockStyle } from '../types';
 import type { Defs } from './defs';
 import { inlineContent, projectInline, textStart, type InlineCtx } from './inline';
@@ -724,8 +724,7 @@ function projectCode(ctx: ProjectCtx, n: Code, parentFrom: number, chain: readon
     if (lastLineStart > s) {
       const lineFrom = lastLineStart + prefixLength(text, lastLineStart, e, chain);
       const lineText = text.slice(lineFrom, e);
-      const re = new RegExp(`^ {0,3}${fc === 96 ? '`' : '~'}{${fence.length},}[ \\t]*$`);
-      if (re.test(lineText)) close = { from: lastLineStart - 1 - from, to: e - from };
+      if (closesFence(lineText, fc === 96 ? '`' : '~', fence.length)) close = { from: lastLineStart - 1 - from, to: e - from };
     }
     const bodyFrom = openEnd + 1;
     const bodyTo = close ? close.from + from : e;

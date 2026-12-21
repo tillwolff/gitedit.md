@@ -47,6 +47,22 @@ export function frameOrigin(url: string): string {
   return u.origin !== 'null' ? u.origin : `${u.protocol}//${u.host}`;
 }
 
+/** Schemes a sandbox page may come from: desktop's render scheme, the web sandbox origin, a local test server. */
+const SANDBOX_PROTOCOLS: ReadonlySet<string> = new Set(['gitedit-render:', 'https:', 'http:']);
+
+/**
+ * Whether `url` may be loaded into the sandbox frame (FR-MD-04, NFR-07): an absolute `gitedit-render:` or http(s) URL
+ * without credentials. Anything else (`javascript:`, `data:`, `blob:`, unparsable) never reaches the frame's `src`.
+ */
+export function isAllowedSandboxUrl(url: string): boolean {
+  try {
+    const u = new URL(url);
+    return SANDBOX_PROTOCOLS.has(u.protocol) && u.host !== '' && u.username === '' && u.password === '';
+  } catch {
+    return false;
+  }
+}
+
 export function createMermaidHost(o: MermaidHostOptions): MermaidRenderer & Disposable & { readonly frame: HTMLIFrameElement | null } {
   const timeoutMs = o.timeoutMs ?? 10_000;
   const origin = frameOrigin(o.url);
@@ -104,7 +120,14 @@ export function createMermaidHost(o: MermaidHostOptions): MermaidRenderer & Disp
         p.start();
         f.contentWindow?.postMessage({ type: MERMAID_CONNECT }, origin, [channel.port2]);
       });
-      f.src = o.url;
+      // The frame runs scripts with its own origin: only a sandbox URL, and never this document's origin, where
+      // `allow-scripts allow-same-origin` would let the frame reach into the app.
+      const src = o.url;
+      if (!isAllowedSandboxUrl(src) || origin === doc.defaultView?.location.origin) {
+        fail(new GitEditError('INVALID_ARGUMENT', 'The diagram renderer address is not allowed.'));
+        return;
+      }
+      f.src = src;
       (o.container ?? doc.body).append(f);
     });
     // Keep the rejection observable by callers only.

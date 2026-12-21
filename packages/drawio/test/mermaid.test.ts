@@ -205,6 +205,19 @@ describe('Mermaid sources (D-43)', () => {
       expect(withElkLayout(source)).toBe(source);
   });
 
+  it('never merges a config into a prototype (CodeQL js/prototype-pollution-utility)', () => {
+    const flow = 'flowchart TD\n A-->B';
+    for (const source of [
+      `%%{init: {"__proto__": {"layout": "elk", "polluted": 1}}}%%\n${flow}`,
+      `%%{init: {"constructor": {"prototype": {"layout": "elk", "polluted": 1}}}}%%\n${flow}`,
+      `---\nconfig: {"__proto__": {"layout": "elk", "polluted": 1}}\n---\n${flow}`,
+    ]) {
+      expect({ source, elk: selectsElkLayout(source) }).toEqual({ source, elk: false });
+      expect(({} as { polluted?: unknown }).polluted).toBeUndefined();
+      expect(({} as { layout?: unknown }).layout).toBeUndefined();
+    }
+  });
+
   it('reads what draw.io reads of special keys, arrays and nesting, and never throws', () => {
     const flow = 'flowchart TD\n A-->B';
     // draw.io ignores a frontmatter with a key named hasOwnProperty (its clean-up throws on it).
